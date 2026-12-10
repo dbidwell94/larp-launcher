@@ -19,6 +19,7 @@ Each release's notes are taken from its section below, so a version must have on
 
 - Linux: games launched from the AppImage no longer inherit its environment, which stopped
   umu-run (and Proton) from starting.
+- Right-clicking no longer opens the web view's menu (Reload, Back); text fields keep copy and paste.
 
 ## [0.1.0] - 2026-12-10
 
