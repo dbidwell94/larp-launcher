@@ -8,6 +8,8 @@ Each release's notes are taken from its section below, so a version must have on
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
 - Share codes: copy a build's settings as a short code to send to someone, and paste one to see
@@ -44,5 +46,6 @@ First release.
 
 - Linux launches that set no game folder in the launcher.
 
-[Unreleased]: https://github.com/dbidwell94/larp-launcher/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/dbidwell94/larp-launcher/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/dbidwell94/larp-launcher/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dbidwell94/larp-launcher/releases/tag/v0.1.0
