@@ -1,6 +1,7 @@
 # Builds the launcher as an AppImage, after its checks and tests.
 # - Every push to master and every pull request: the AppImage is kept as a run artifact.
-# - A tag v<version> (matching "version" in src-tauri/tauri.conf.json): also published as a release
+# - A tag v<version> (matching "version" in src-tauri/tauri.conf.json, with a section in CHANGELOG.md):
+#   also published as a release, with that section as its notes,
 #   here and on GitHub (dbidwell94/larp-launcher, token in the GH_RELEASE_TOKEN secret).
 # Reproduce locally: pnpm install && APPIMAGE_EXTRACT_AND_RUN=1 pnpm tauri build --bundles appimage
 # (on rolling distros such as Arch, also NO_STRIP=true).
@@ -80,6 +81,13 @@ jobs:
             exit 1
           fi
 
+      # The release notes are the version's section of CHANGELOG.md; a tag without one fails here.
+      - name: Release notes from the changelog
+        if: startsWith(gitea.ref, 'refs/tags/v')
+        run: |
+          node tools/release-notes.mjs "${{ gitea.ref_name }}" > release-notes.md
+          cat release-notes.md
+
       - name: Build the AppImage
         run: pnpm tauri build --bundles appimage -- --locked
 
@@ -110,6 +118,7 @@ jobs:
         with:
           name: larp launcher ${{ gitea.ref_name }}
           tag_name: ${{ gitea.ref_name }}
+          body_path: release-notes.md
           files: |
             out/*.AppImage
             out/*.sha256
@@ -129,12 +138,14 @@ jobs:
             -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
           field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s)[process.argv[1]];console.log(v??"")})' "$1"; }
 
-          # Reuse the release if a rerun already made it; else make it (and the tag, if the mirror hasn't pushed it yet).
+          # Reuse the release if a rerun already made it (refreshing its notes); else make it
+          # (and the tag, if the mirror hasn't pushed it yet).
+          json() { node -e 'const fs=require("fs");const [tag,sha,notes]=process.argv.slice(1);const o={name:"larp launcher "+tag,body:fs.readFileSync(notes,"utf8")};if(sha){o.tag_name=tag;o.target_commitish=sha;o.make_latest="true"}console.log(JSON.stringify(o))' "$@"; }
           if release="$(api "https://api.github.com/repos/$GH_REPO/releases/tags/$TAG" 2>/dev/null)"; then
             id="$(field id <<<"$release")"
+            api -X PATCH "https://api.github.com/repos/$GH_REPO/releases/$id" -d "$(json "$TAG" "" release-notes.md)" > /dev/null
           else
-            body="$(node -e 'console.log(JSON.stringify({tag_name:process.argv[1],target_commitish:process.argv[2],name:"larp launcher "+process.argv[1],make_latest:"true"}))' "$TAG" "$SHA")"
-            id="$(api -X POST "https://api.github.com/repos/$GH_REPO/releases" -d "$body" | field id)"
+            id="$(api -X POST "https://api.github.com/repos/$GH_REPO/releases" -d "$(json "$TAG" "$SHA" release-notes.md)" | field id)"
           fi
 
           for f in out/*.AppImage out/*.sha256; do
