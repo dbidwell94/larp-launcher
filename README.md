@@ -11,6 +11,9 @@ A desktop launcher for local larp builds, on Linux and Windows. Built with Tauri
   trash, after showing its size and any saves or prefix kept inside it; it is refused while the build runs,
   or while another build keeps its saves or prefix there or sits inside it. If the trash can't take it, it
   can be deleted permanently instead.
+- **Keeps the screen on while a game runs** (an option in the sidebar, on by default): no dimming, screen
+  lock or sleep until the game exits. Uses the desktop's screen-saver inhibitor and logind on Linux, and the
+  usual power request on Windows.
 - **Launch settings per build.** Console (Series X/S), frame rate, stream budget, intro, the common `LARP_`
   graphics variables, any other environment variable (each can be switched off without deleting it), extra
   larp and game arguments, and a command to run through (`gamemoderun`, `mangohud`, …). On Linux also the

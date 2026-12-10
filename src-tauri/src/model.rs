@@ -101,12 +101,20 @@ pub struct Build {
     pub last_launched: Option<u64>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Store {
     pub builds: Vec<Build>,
     pub default_game_path: String,
     pub selected: Option<String>,
+    /// Keep the screen on and the computer awake while a game runs.
+    pub keep_awake: bool,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Store { builds: Vec::new(), default_game_path: String::new(), selected: None, keep_awake: true }
+    }
 }
 
 /// What the launcher finds in a build's folder.
@@ -139,6 +147,7 @@ pub struct AppState {
     pub builds: Vec<BuildView>,
     pub default_game_path: String,
     pub selected: Option<String>,
+    pub keep_awake: bool,
     pub platform: &'static str,
     /// Builds forgotten on this load because their folder is gone.
     pub forgotten: Vec<String>,

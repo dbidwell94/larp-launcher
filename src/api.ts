@@ -58,6 +58,7 @@ export interface AppState {
   builds: BuildView[];
   defaultGamePath: string;
   selected: string | null;
+  keepAwake: boolean;
   platform: "linux" | "windows";
   forgotten: string[];
 }
@@ -195,6 +196,7 @@ export const api = {
   addBuild: (path: string) => call<AppState>("add_build", { path }),
   importZip: (path: string, parent: string | null) => call<AppState>("import_zip", { path, parent }),
   importFolder: () => call<string | null>("import_folder"),
+  setKeepAwake: (on: boolean) => call<AppState>("set_keep_awake", { on }),
   deleteInfo: (id: string) => call<DeleteInfo>("delete_info", { id }),
   deleteBuild: (id: string, permanent: boolean) => call<AppState>("delete_build", { id, permanent }),
   scanFolder: (path: string) =>

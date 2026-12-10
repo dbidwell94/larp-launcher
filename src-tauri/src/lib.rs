@@ -1,4 +1,5 @@
 mod detect;
+mod awake;
 mod delete;
 mod error;
 mod import;
@@ -22,6 +23,16 @@ struct Inner {
     store: Store,
     /// Build id -> process id of the command started for it.
     running: HashMap<String, u32>,
+    /// Builds whose game (not setup) is running.
+    playing: std::collections::HashSet<String>,
+    awake: awake::Awake,
+}
+
+impl Inner {
+    /// Holds the screen and sleep locks exactly while a game runs, if wanted.
+    fn sync_awake(&self) {
+        self.awake.set(self.store.keep_awake && !self.playing.is_empty());
+    }
 }
 
 struct App(Mutex<Inner>);
@@ -72,6 +83,7 @@ fn view(inner: &Inner, forgotten: Vec<String>) -> AppState {
         builds,
         default_game_path: inner.store.default_game_path.clone(),
         selected: inner.store.selected.clone(),
+        keep_awake: inner.store.keep_awake,
         platform: if cfg!(windows) { "windows" } else { "linux" },
         forgotten,
     }
@@ -271,6 +283,15 @@ async fn delete_build(app: AppHandle, id: String, permanent: bool) -> Result<App
 }
 
 #[tauri::command]
+fn set_keep_awake(app: AppHandle, state: State<App>, on: bool) -> Result<AppState> {
+    let mut inner = state.lock();
+    inner.store.keep_awake = on;
+    inner.sync_awake();
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
 fn select_build(app: AppHandle, state: State<App>, id: String) -> Result<()> {
     let mut inner = state.lock();
     inner.store.selected = Some(id);
@@ -386,6 +407,10 @@ fn start(app: AppHandle, state: State<App>, id: String, setup: bool) -> Result<l
         b.last_launched = Some(now());
     }
     inner.running.insert(id.clone(), child.id());
+    if !setup {
+        inner.playing.insert(id.clone());
+        inner.sync_awake();
+    }
     save(&app, &inner.store)?;
     drop(inner);
 
@@ -393,7 +418,10 @@ fn start(app: AppHandle, state: State<App>, id: String, setup: bool) -> Result<l
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code());
         if let Some(app) = handle.try_state::<App>() {
-            app.lock().running.remove(&id);
+            let mut inner = app.lock();
+            inner.running.remove(&id);
+            inner.playing.remove(&id);
+            inner.sync_awake();
         }
         let _ = handle.emit("build-exited", Exited { id, code, task: if setup { "setup" } else { "game" } });
     });
@@ -793,10 +821,12 @@ pub fn run() -> anyhow::Result<()> {
                     Store::default()
                 }),
             };
-            app.manage(App(Mutex::new(Inner { store, running: HashMap::new() })));
+            let awake = awake::Awake::start(app.handle().clone());
+            app.manage(App(Mutex::new(Inner { store, running: HashMap::new(), playing: Default::default(), awake })));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_keep_awake,
             delete_info,
             delete_build,
             import_zip,

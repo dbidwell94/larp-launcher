@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api, displayName, type AppState } from "./api";
@@ -17,6 +18,21 @@ export function Sidebar({ state, setState, onSelect, imports, onPickZip }: Props
   const toasts = useToasts();
   const [game, setGame] = useState(state.defaultGamePath);
   const [adding, setAdding] = useState(false);
+  const [awake, setAwake] = useState<{ active: boolean; error: string | null }>({ active: false, error: null });
+  useEffect(() => {
+    const un = listen<{ active: boolean; error: string | null }>("keep-awake", (ev) => setAwake(ev.payload));
+    return () => {
+      void un.then((f) => f());
+    };
+  }, []);
+
+  async function toggleAwake(on: boolean) {
+    try {
+      setState(await api.setKeepAwake(on));
+    } catch (e) {
+      toasts.error(e);
+    }
+  }
   useEffect(() => setGame(state.defaultGamePath), [state.defaultGamePath]);
 
   async function addBuild() {
@@ -186,6 +202,23 @@ export function Sidebar({ state, setState, onSelect, imports, onPickZip }: Props
             Browse
           </Button>
         </div>
+        <label className="mt-3 flex cursor-pointer items-start gap-2 text-[13px]">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-sodium"
+            checked={state.keepAwake}
+            onChange={(e) => toggleAwake(e.target.checked)}
+          />
+          <span>
+            Keep the screen on while a game runs
+            <span className="block text-[12px] text-dim">
+              {state.keepAwake && awake.active
+                ? "On now: no dimming, screen lock or sleep."
+                : "No dimming, screen lock or sleep until the game exits."}
+            </span>
+            {state.keepAwake && awake.error && <span className="block text-[12px] text-coral">{awake.error}</span>}
+          </span>
+        </label>
       </div>
     </aside>
   );
