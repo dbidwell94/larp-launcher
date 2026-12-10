@@ -41,6 +41,10 @@ pub enum Error {
     ZipNotABuild(String),
     #[error("Choose where to put builds")]
     NoImportFolder,
+    #[error("This build cannot be deleted: {0}")]
+    CannotDelete(String),
+    #[error("The folder could not be moved to the trash")]
+    TrashFailed(String),
     #[error(transparent)]
     Other(#[from] anyhow::Error),
 }
@@ -68,6 +72,8 @@ impl Error {
             Error::AlreadyExists(_) => "alreadyExists",
             Error::ZipNotABuild(_) => "zipNotABuild",
             Error::NoImportFolder => "noImportFolder",
+            Error::CannotDelete(_) => "cannotDelete",
+            Error::TrashFailed(_) => "trashFailed",
             Error::Other(_) => "other",
         }
     }
@@ -92,6 +98,7 @@ impl Error {
             }
             Error::ZipNotABuild(_) => "A larp build zip has bin/larp.exe in it. Nothing was unpacked.".into(),
             Error::NoImportFolder => "No builds are listed yet, so there is no folder to put this one beside.".into(),
+            Error::TrashFailed(why) => format!("{why}. It can be deleted permanently instead."),
             Error::UnclosedQuotes { text, .. } => format!("Check the quotes in: {text}"),
             Error::Other(e) => {
                 let causes: Vec<String> = e.chain().skip(1).map(|c| c.to_string()).collect();

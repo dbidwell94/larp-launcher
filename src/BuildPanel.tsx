@@ -1,6 +1,6 @@
 import { openPath } from "@tauri-apps/plugin-opener";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, displayName, type AppState, type BuildView, type Plan } from "./api";
+import { api, displayName, toAppError, type AppState, type BuildView, type DeleteInfo, type Plan } from "./api";
 import { useToasts } from "./toasts";
 import { Button, Field, Input, InputRow, Section, Select } from "./ui";
 
@@ -18,6 +18,14 @@ export function BuildPanel({ build, state, setState, onShowLogs }: Props) {
   const [planError, setPlanError] = useState<string | null>(null);
   const [scriptsFrom, setScriptsFrom] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [deleting, setDeleting] = useState<DeleteInfo | "loading" | null>(null);
+  const [trashFailed, setTrashFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setDeleting(null);
+    setTrashFailed(null);
+    setConfirmRemove(false);
+  }, [build.id]);
   const linux = state.platform === "linux";
 
   useEffect(() => setLabel(build.label), [build.id, build.label]);
@@ -73,6 +81,33 @@ export function BuildPanel({ build, state, setState, onShowLogs }: Props) {
       toasts.info(`Removed ${displayName(build)} from the list`, "Its folder was not touched.", "ok");
     } catch (e) {
       toasts.error(e);
+    }
+  }
+
+  async function askDelete() {
+    setConfirmRemove(false);
+    setTrashFailed(null);
+    setDeleting("loading");
+    try {
+      setDeleting(await api.deleteInfo(build.id));
+    } catch (e) {
+      setDeleting(null);
+      toasts.error(e);
+    }
+  }
+
+  async function deleteBuild(permanent: boolean) {
+    const name = displayName(build);
+    setBusy(true);
+    try {
+      setState(await api.deleteBuild(build.id, permanent));
+      toasts.info(permanent ? `Deleted ${name}` : `Moved ${name} to the trash`, permanent ? null : "It can be restored from there.", "ok");
+    } catch (e) {
+      const err = toAppError(e);
+      if (err.kind === "trashFailed") setTrashFailed(err.detail ?? err.message);
+      else toasts.error(err);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -179,8 +214,60 @@ export function BuildPanel({ build, state, setState, onShowLogs }: Props) {
         )}
       </Section>
 
-      <Section title="Remove from list" note="The launcher forgets this build and its settings. Nothing on disk is deleted.">
-        {confirmRemove ? (
+      <Section
+        title="Remove or delete"
+        note="Removing forgets this build and its launcher settings and leaves its folder alone. Deleting also moves the folder to the trash."
+      >
+        {deleting ? (
+          deleting === "loading" ? (
+            <p className="text-dim">Looking in the folder…</p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <p>
+                <span className="font-mono text-[12.5px] break-all">{deleting.path}</span>
+                <span className="text-dim">
+                  {" "}
+                  ({deleting.files.toLocaleString()} files, {formatSize(deleting.bytes)})
+                </span>
+              </p>
+              {deleting.inside.length > 0 && (
+                <div className="rounded-md border border-coral/40 bg-coral/10 px-3 py-2">
+                  <p className="font-semibold text-coral">This also deletes data kept in the build's folder:</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {deleting.inside.map((i) => (
+                      <li key={i.path}>
+                        {i.what} <span className="font-mono text-[12px] text-dim break-all">{i.path}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-dim">To keep saves, copy them to another build under Saves first.</p>
+                </div>
+              )}
+              {deleting.blocked ? (
+                <p className="rounded-md border border-sodium/30 bg-sodium/10 px-3 py-2">{deleting.blocked}</p>
+              ) : trashFailed ? (
+                <p className="rounded-md border border-coral/40 bg-coral/10 px-3 py-2">
+                  It could not go to the trash: {trashFailed}
+                </p>
+              ) : null}
+              <div className="flex gap-2">
+                {!deleting.blocked &&
+                  (trashFailed ? (
+                    <Button variant="danger" onClick={() => deleteBuild(true)} disabled={busy}>
+                      {busy ? "Deleting…" : "Delete permanently"}
+                    </Button>
+                  ) : (
+                    <Button variant="danger" onClick={() => deleteBuild(false)} disabled={busy || build.running}>
+                      {busy ? "Moving to the trash…" : `Move ${displayName(build)} to the trash`}
+                    </Button>
+                  ))}
+                <Button variant="quiet" onClick={() => setDeleting(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )
+        ) : confirmRemove ? (
           <div className="flex gap-2">
             <Button variant="danger" onClick={remove}>
               Remove {displayName(build)}
@@ -190,9 +277,12 @@ export function BuildPanel({ build, state, setState, onShowLogs }: Props) {
             </Button>
           </div>
         ) : (
-          <div>
+          <div className="flex gap-2">
             <Button onClick={() => setConfirmRemove(true)} disabled={build.running}>
-              Remove…
+              Remove from list…
+            </Button>
+            <Button variant="danger" onClick={askDelete} disabled={build.running}>
+              Delete from disk…
             </Button>
           </div>
         )}
@@ -221,4 +311,10 @@ function commandText(plan: Plan, linux: boolean): string {
   const cmd = [plan.program, ...plan.args].map((a) => quote(a, linux)).join(" ");
   if (linux) return [...env.map((e) => `${e} \\`), cmd].join("\n");
   return [...env, cmd].join("\n");
+}
+
+function formatSize(n: number): string {
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(0)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }

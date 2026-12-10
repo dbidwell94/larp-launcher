@@ -1,4 +1,5 @@
 mod detect;
+mod delete;
 mod error;
 mod import;
 mod launch;
@@ -220,6 +221,47 @@ fn remove_build(app: AppHandle, state: State<App>, id: String) -> Result<AppStat
     if inner.running.contains_key(&id) {
         return Err(Error::StillRunning);
     }
+    inner.store.builds.retain(|b| b.id != id);
+    if inner.store.selected.as_deref() == Some(&id) {
+        inner.store.selected = inner.store.builds.first().map(|b| b.id.clone());
+    }
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// The builds and running ids, copied out so the disk work happens without the lock.
+fn snapshot(app: &AppHandle) -> Result<(Vec<Build>, std::collections::HashSet<String>)> {
+    let st = app.try_state::<App>().ok_or(Error::UnknownBuild)?;
+    let inner = st.lock();
+    Ok((inner.store.builds.clone(), inner.running.keys().cloned().collect()))
+}
+
+/// What deleting a build's folder would remove, and whether anything stops it.
+#[tauri::command]
+async fn delete_info(app: AppHandle, id: String) -> Result<delete::DeleteInfo> {
+    let (all, running) = snapshot(&app)?;
+    let target = all.iter().find(|b| b.id == id).cloned().ok_or(Error::UnknownBuild)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        delete::info(&target, &all, &|id| running.contains(id), !cfg!(windows))
+    })
+    .await
+    .context("Could not look into the build's folder")
+    .map_err(Error::from)
+}
+
+/// Moves a build's folder to the trash (or deletes it, when `permanent`) and drops it from the list.
+#[tauri::command]
+async fn delete_build(app: AppHandle, id: String, permanent: bool) -> Result<AppState> {
+    let (all, running) = snapshot(&app)?;
+    let target = all.iter().find(|b| b.id == id).cloned().ok_or(Error::UnknownBuild)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        delete::delete(&target, &all, &|id| running.contains(id), !cfg!(windows), permanent)
+    })
+    .await
+    .context("The delete stopped unexpectedly")
+    .map_err(Error::from)??;
+    let st = app.try_state::<App>().ok_or(Error::UnknownBuild)?;
+    let mut inner = st.lock();
     inner.store.builds.retain(|b| b.id != id);
     if inner.store.selected.as_deref() == Some(&id) {
         inner.store.selected = inner.store.builds.first().map(|b| b.id.clone());
@@ -755,6 +797,8 @@ pub fn run() -> anyhow::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            delete_info,
+            delete_build,
             import_zip,
             import_folder,
             load_state,

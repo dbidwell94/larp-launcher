@@ -23,6 +23,7 @@ thiserror = "2"
 anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+trash = "5.4.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

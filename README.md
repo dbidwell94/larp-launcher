@@ -7,6 +7,10 @@ A desktop launcher for local larp builds, on Linux and Windows. Built with Tauri
   folder (the one with `bin/larp.exe`), or point the launcher at a folder and it finds every build up to two
   levels down. The list is kept between runs; a build whose folder
   is gone is dropped from it on the next start.
+- **Remove or delete builds.** Removing only drops a build from the list. Deleting moves its folder to the
+  trash, after showing its size and any saves or prefix kept inside it; it is refused while the build runs,
+  or while another build keeps its saves or prefix there or sits inside it. If the trash can't take it, it
+  can be deleted permanently instead.
 - **Launch settings per build.** Console (Series X/S), frame rate, stream budget, intro, the common `LARP_`
   graphics variables, any other environment variable (each can be switched off without deleting it), extra
   larp and game arguments, and a command to run through (`gamemoderun`, `mangohud`, …). On Linux also the
