@@ -142,7 +142,7 @@ impl<'a> LinuxDirs<'a> {
             .or(home)
             .or_else(|| self.file_value("LARP_HOME"))
             .map(PathBuf::from)
-            .unwrap_or_else(|| xdg("XDG_DATA_HOME", ".local/share").join("larp"))
+            .unwrap_or_else(default_data_dir)
     }
 
     /// The prefix run.sh will use, and whether this build's settings chose it.
@@ -178,6 +178,11 @@ pub fn resolve_log_path(build_root: &Path, s: &Settings, linux: bool) -> PathBuf
         return build_root.join("logs").join("play.log");
     }
     LinuxDirs::new(s).log()
+}
+
+/// run.sh's data folder when nothing sets one.
+pub fn default_data_dir() -> PathBuf {
+    xdg("XDG_DATA_HOME", ".local/share").join("larp")
 }
 
 /// A Proton prefix as umu-run and run.sh use it: a folder with pfx/system.reg in it.

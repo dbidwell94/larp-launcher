@@ -79,6 +79,7 @@ export interface FoundPrefix {
 export interface PrefixInfo {
   auto: string;
   current: string;
+  dataAuto: string;
   currentInitialized: boolean;
   found: FoundPrefix[];
 }
@@ -95,6 +96,18 @@ export interface ProtonInfo {
   installed: ProtonVersion[];
   automatic: string | null;
   automaticError: string | null;
+}
+
+export interface KnownPath {
+  path: string;
+  seenIn: string[];
+  ok: boolean;
+}
+
+export interface Discovery {
+  games: KnownPath[];
+  dataFolders: KnownPath[];
+  tools: string[];
 }
 
 export interface LogChunk {
@@ -171,6 +184,7 @@ export const api = {
   copyLinuxScripts: (from: string, to: string) => call<AppState>("copy_linux_scripts", { from, to }),
   prefixInfo: (id: string) => call<PrefixInfo>("prefix_info", { id }),
   protonVersions: (id: string) => call<ProtonInfo>("proton_versions", { id }),
+  discover: () => call<Discovery>("discover"),
   linuxEnvFile: () => call<string>("linux_env_file"),
 };
 

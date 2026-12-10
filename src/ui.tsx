@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -123,4 +123,126 @@ export function Field({
 
 export function InputRow({ children }: { children: ReactNode }) {
   return <div className="flex items-center gap-2">{children}</div>;
+}
+
+export interface Choice {
+  value: string;
+  label: string;
+}
+
+const CUSTOM = "__custom__";
+
+/**
+ * A list to choose from, with "" as the build's default and a way to type a
+ * value the list does not have (builds accept values a newer list knows).
+ */
+export function ChoiceSelect({
+  value,
+  onChange,
+  options,
+  defaultLabel = "Default",
+  allowCustom = true,
+  customPlaceholder = "Value",
+  label,
+  mono,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: Choice[];
+  defaultLabel?: string | null;
+  allowCustom?: boolean;
+  customPlaceholder?: string;
+  label: string;
+  mono?: boolean;
+}) {
+  const listed = value === "" ? defaultLabel !== null : options.some((o) => o.value === value);
+  const [typing, setTyping] = useState(!listed);
+  useEffect(() => {
+    if (!listed) setTyping(true);
+  }, [listed]);
+
+  if (typing && allowCustom) {
+    return (
+      <div className="flex items-center gap-2">
+        <Input
+          mono={mono}
+          autoFocus={listed}
+          value={value}
+          placeholder={customPlaceholder}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <Button
+          variant="quiet"
+          onClick={() => {
+            setTyping(false);
+            if (!options.some((o) => o.value === value)) onChange("");
+          }}
+        >
+          List
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Select
+      aria-label={label}
+      className={mono ? "font-mono text-[13px]" : undefined}
+      value={listed ? value : ""}
+      onChange={(e) => (e.target.value === CUSTOM ? setTyping(true) : onChange(e.target.value))}
+    >
+      {defaultLabel !== null && <option value="">{defaultLabel}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+      {allowCustom && <option value={CUSTOM}>Other value…</option>}
+    </Select>
+  );
+}
+
+export interface PathChoice {
+  path: string;
+  label: string;
+  note?: string;
+  bad?: boolean;
+}
+
+const BROWSE = "__browse__";
+
+/** A folder from those found on this computer, the automatic one, or one chosen. */
+export function PathSelect({
+  value,
+  onChange,
+  onBrowse,
+  options,
+  autoLabel,
+  label,
+}: {
+  value: string;
+  onChange: (path: string) => void;
+  onBrowse: () => void;
+  options: PathChoice[];
+  autoLabel: string;
+  label: string;
+}) {
+  const chosen = options.find((o) => o.path === value);
+  return (
+    <Select
+      aria-label={label}
+      value={value}
+      onChange={(e) => (e.target.value === BROWSE ? onBrowse() : onChange(e.target.value))}
+    >
+      <option value="">{autoLabel}</option>
+      {options.map((o) => (
+        <option key={o.path} value={o.path}>
+          {o.label}
+          {o.note ? `  (${o.note})` : ""}
+        </option>
+      ))}
+      {value && !chosen && <option value={value}>{value}</option>}
+      <option value={BROWSE}>Choose a folder…</option>
+    </Select>
+  );
 }

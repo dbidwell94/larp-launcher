@@ -1,39 +1,20 @@
 import type { EnvVar, Settings } from "./api";
 
-/** larp variables shown as their own fields. They are stored in the env list like any other. */
-export interface KnownVar {
-  key: string;
-  label: string;
-  hint: string;
-  suggestions: string[];
-}
-
-export const KNOWN_VARS: KnownVar[] = [
-  { key: "LARP_UPSCALER", label: "Upscaler", hint: "fsr or dlss", suggestions: ["fsr", "dlss", "xess"] },
-  {
-    key: "LARP_UPSCALER_SCALE",
-    label: "Upscaler mode",
-    hint: "How far below the output the game renders",
-    suggestions: ["quality", "balanced", "performance"],
-  },
-  {
-    key: "LARP_RESOLUTION",
-    label: "Output resolution",
-    hint: "As 2560x1440",
-    suggestions: ["1920x1080", "2560x1440", "3840x2160"],
-  },
-  {
-    key: "LARP_DISPLAY_MODE",
-    label: "Display mode",
-    hint: "",
-    suggestions: ["borderless", "fullscreen", "windowed"],
-  },
-  { key: "LARP_HDR", label: "HDR", hint: "", suggestions: ["auto", "0", "1"] },
-  { key: "LARP_FRAME_GENERATION", label: "Frame generation", hint: "", suggestions: ["off", "2x"] },
-  { key: "LARP_SHARPENING", label: "Sharpening", hint: "0 to 1", suggestions: ["0", "0.2", "0.4"] },
+/** larp variables shown as their own fields on the Settings tab. They are stored in the env list like any other. */
+export const GRAPHICS: { key: string; label: string }[] = [
+  { key: "LARP_RESOLUTION", label: "Output resolution" },
+  { key: "LARP_DISPLAY_MODE", label: "Display mode" },
+  { key: "LARP_MONITOR", label: "Monitor" },
+  { key: "LARP_UPSCALER", label: "Upscaler" },
+  { key: "LARP_UPSCALER_SCALE", label: "Upscaler mode" },
+  { key: "LARP_SHARPENING", label: "Sharpening" },
+  { key: "LARP_TEXTURE_DETAIL", label: "Texture detail" },
+  { key: "LARP_HDR", label: "HDR" },
+  { key: "LARP_FRAME_GENERATION", label: "Frame generation" },
+  { key: "LARP_FRAME_GENERATOR", label: "Frame generator" },
 ];
 
-export const KNOWN_KEYS = new Set(KNOWN_VARS.map((v) => v.key));
+export const KNOWN_KEYS = new Set(GRAPHICS.map((v) => v.key));
 
 /** The value an enabled variable has, or "" when it is not set. */
 export function envValue(env: EnvVar[], key: string): string {

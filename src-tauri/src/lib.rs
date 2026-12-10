@@ -355,6 +355,8 @@ struct PrefixInfo {
     auto: String,
     /// What it uses now.
     current: String,
+    /// The data folder run.sh uses when this build sets none.
+    data_auto: String,
     current_initialized: bool,
     found: Vec<FoundPrefix>,
 }
@@ -369,6 +371,10 @@ fn prefix_info(state: State<App>, id: String) -> Result<PrefixInfo> {
     auto_settings.env.retain(|e| e.key != "WINEPREFIX");
     let auto = logs::LinuxDirs::new(&auto_settings).prefix().0;
     let current = logs::LinuxDirs::new(&b.settings).prefix().0;
+    let mut data_settings = b.settings.clone();
+    data_settings.larp_home.clear();
+    data_settings.env.retain(|e| e.key != "LARP_HOME" && e.key != "LARP_LINUX_DATA");
+    let data_auto = logs::LinuxDirs::new(&data_settings).data();
 
     let key = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let mut found: Vec<(PathBuf, FoundPrefix)> = Vec::new();
@@ -410,6 +416,7 @@ fn prefix_info(state: State<App>, id: String) -> Result<PrefixInfo> {
         auto: auto.display().to_string(),
         current_initialized: logs::is_initialized_prefix(&current),
         current: current.display().to_string(),
+        data_auto: data_auto.display().to_string(),
         found,
     })
 }
@@ -445,6 +452,114 @@ async fn proton_versions(app: AppHandle, id: String) -> Result<ProtonInfo> {
     .await
     .context("Could not look for Proton versions")
     .map_err(Error::from)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KnownPath {
+    path: String,
+    /// Where the launcher saw it: builds that use it, game-dir.txt, linux.env.
+    seen_in: Vec<String>,
+    /// A game folder that holds the game, a data folder that exists.
+    ok: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Discovery {
+    games: Vec<KnownPath>,
+    data_folders: Vec<KnownPath>,
+    /// Wrapper commands found on PATH, for "Run through".
+    tools: Vec<String>,
+}
+
+#[derive(Default)]
+struct PathList(Vec<(PathBuf, KnownPath)>);
+
+impl PathList {
+    fn add(&mut self, path: &str, seen_in: &str, key: PathBuf, ok: bool) {
+        let path = path.trim();
+        if path.is_empty() {
+            return;
+        }
+        if let Some((_, k)) = self.0.iter_mut().find(|(k, _)| *k == key) {
+            if !k.seen_in.iter().any(|s| s == seen_in) {
+                k.seen_in.push(seen_in.to_string());
+            }
+            return;
+        }
+        let entry = KnownPath { path: path.to_string(), seen_in: vec![seen_in.to_string()], ok };
+        self.0.push((key, entry));
+    }
+
+    fn done(self) -> Vec<KnownPath> {
+        let mut v: Vec<KnownPath> = self.0.into_iter().map(|(_, k)| k).collect();
+        v.sort_by_key(|k| (!k.ok, k.path.clone()));
+        v
+    }
+}
+
+const WRAPPERS: &[&str] = &["gamemoderun", "mangohud", "prime-run", "obs-gamecapture"];
+
+fn on_path(cmd: &str) -> bool {
+    let Some(paths) = std::env::var_os("PATH") else { return false };
+    std::env::split_paths(&paths).any(|d| d.join(cmd).is_file())
+}
+
+/// Game folders, data folders and wrapper tools already on this computer, to choose from.
+#[tauri::command]
+fn discover(state: State<App>) -> Result<Discovery> {
+    let inner = state.lock();
+    let linux_env = std::fs::read_to_string(logs::linux_env_file())
+        .map(|t| logs::parse_env_file(&t))
+        .unwrap_or_default();
+
+    let mut games = PathList::default();
+    let mut add_game = |path: &str, seen: &str| {
+        let full = detect::expand_home(path.trim());
+        let (key, ok) = match detect::resolve_game_exe(&full) {
+            Ok(exe) => (std::fs::canonicalize(&exe).unwrap_or(exe), true),
+            Err(_) => (PathBuf::from(&full), false),
+        };
+        games.add(&full, seen, key, ok);
+    };
+    add_game(&inner.store.default_game_path, "Game folder for all builds");
+    if let Some(g) = linux_env.get("LARP_GAME_EXE") {
+        add_game(g, "linux.env");
+    }
+    for b in &inner.store.builds {
+        let info = detect::inspect(Path::new(&b.path));
+        let name = if b.label.is_empty() { info.name.clone() } else { b.label.clone() };
+        add_game(&b.settings.game_path, &name);
+        if let Some(g) = &info.game_dir_txt {
+            add_game(g, &format!("game-dir.txt of {name}"));
+        }
+    }
+
+    let mut data = PathList::default();
+    let mut add_data = |path: &str, seen: &str| {
+        let full = detect::expand_home(path.trim());
+        let p = PathBuf::from(&full);
+        let key = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+        data.add(&full, seen, key, p.is_dir());
+    };
+    for k in ["LARP_HOME", "LARP_LINUX_DATA"] {
+        if let Some(v) = linux_env.get(k) {
+            add_data(v, "linux.env");
+        }
+    }
+    for b in &inner.store.builds {
+        let name = if b.label.is_empty() { detect::inspect(Path::new(&b.path)).name } else { b.label.clone() };
+        add_data(&b.settings.larp_home, &name);
+    }
+    add_data(&logs::default_data_dir().display().to_string(), "run.sh's default");
+
+    let tools = if cfg!(windows) {
+        Vec::new()
+    } else {
+        WRAPPERS.iter().filter(|t| on_path(t)).map(|t| t.to_string()).collect()
+    };
+    Ok(Discovery { games: games.done(), data_folders: data.done(), tools })
 }
 
 #[tauri::command]
@@ -527,6 +642,7 @@ pub fn run() -> anyhow::Result<()> {
             read_log,
             prefix_info,
             proton_versions,
+            discover,
             copy_linux_scripts,
             linux_env_file,
         ])
