@@ -53,6 +53,12 @@ is updated when the launcher's scripts change, and is replaced if larp's scripts
 build on the Build tab. They cover starting the game, not larp's build tooling, and they follow larp's
 script fixes only as they are added here.
 
+## Downloads
+
+CI (`.gitea/workflows/appimage.yml`) builds an AppImage for every push to `master` and every pull request,
+kept with the run for 30 days. Pushing a tag `v<version>` (the version in `src-tauri/tauri.conf.json`) also
+publishes it as a release.
+
 ## Development
 
 Needs Node, pnpm and Rust, plus [Tauri's system dependencies](https://tauri.app/start/prerequisites/)

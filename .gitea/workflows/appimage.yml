@@ -1,0 +1,125 @@
+# Builds the launcher as an AppImage, after its checks and tests.
+# - Every push to master and every pull request: the AppImage is kept as a run artifact.
+# - A tag v<version> (matching "version" in src-tauri/tauri.conf.json): also published as a release.
+# Reproduce locally: pnpm install && APPIMAGE_EXTRACT_AND_RUN=1 pnpm tauri build --bundles appimage
+# (on rolling distros such as Arch, also NO_STRIP=true).
+name: appimage
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+# Only the newest commit of a branch or PR matters; older runs are cancelled.
+concurrency:
+  group: ${{ gitea.workflow }}-${{ gitea.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CI: true
+
+jobs:
+  appimage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Ubuntu 22.04 (glibc 2.35), so the AppImage also runs on older distributions.
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-22.04
+    env:
+      # linuxdeploy is itself an AppImage, and containers have no FUSE to mount it.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential file patchelf pkg-config \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: appimage-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: appimage-cargo-
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm exec tsc
+
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Check the tag matches the version
+        if: startsWith(gitea.ref, 'refs/tags/v')
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          if [ "v$version" != "${{ gitea.ref_name }}" ]; then
+            echo "Tag ${{ gitea.ref_name }} does not match version $version in src-tauri/tauri.conf.json" >&2
+            exit 1
+          fi
+
+      - name: Build the AppImage
+        run: pnpm tauri build --bundles appimage -- --locked
+
+      - name: Name the AppImage
+        id: name
+        run: |
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          case "${{ gitea.ref }}" in
+            refs/tags/v*) name="larp-launcher-${version}-x86_64.AppImage" ;;
+            *) name="larp-launcher-${version}-$(git rev-parse --short=8 HEAD)-x86_64.AppImage" ;;
+          esac
+          mkdir -p out
+          mv src-tauri/target/release/bundle/appimage/*.AppImage "out/$name"
+          (cd out && sha256sum "$name" > "$name.sha256")
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -l out
+
+      - name: Keep the AppImage with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: out/
+          retention-days: 30
+
+      - name: Publish a release for the tag
+        if: startsWith(gitea.ref, 'refs/tags/v')
+        uses: https://gitea.com/actions/gitea-release-action@v1
+        with:
+          name: larp launcher ${{ gitea.ref_name }}
+          tag_name: ${{ gitea.ref_name }}
+          files: |
+            out/*.AppImage
+            out/*.sha256
