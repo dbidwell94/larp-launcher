@@ -1,5 +1,5 @@
 use crate::detect::{expand_home, find_larp_exe, resolve_game_exe};
-use crate::logs::{parse_env_file, resolve_log_path};
+use crate::logs::{linux_env_file, parse_env_file, resolve_log_path};
 use crate::error::{Error, Result};
 use crate::model::{Build, Settings};
 use anyhow::Context;
@@ -52,7 +52,17 @@ fn game_input(build: &Build, default_game: &str, linux: bool) -> Option<String> 
     }
     let root = Path::new(&build.path);
     if linux {
-        return None; // run.sh reads LARP_GAME_EXE from linux.env
+        // What run.sh would read, LARP_GAME_EXE, found here so the game can be
+        // passed first: run.sh takes its first bare word as the game, and
+        // without one it would take the value of --console.
+        let from_settings = user_env(s).filter(|(k, v)| *k == "LARP_GAME_EXE" && !v.is_empty()).last();
+        if let Some((_, v)) = from_settings {
+            return Some(v.to_string());
+        }
+        return std::fs::read_to_string(linux_env_file())
+            .ok()
+            .and_then(|t| parse_env_file(&t).remove("LARP_GAME_EXE"))
+            .filter(|v| !v.is_empty());
     }
     std::fs::read_to_string(root.join("game-dir.txt"))
         .ok()
@@ -173,7 +183,7 @@ pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: b
     if find_larp_exe(&root).is_none() {
         return Err(Error::NoLarpExe);
     }
-    let mut warnings = Vec::new();
+    let warnings = Vec::new();
     let mut env = linux_env(s);
     let log = resolve_log_path(&root, s, true);
     env.insert("LARP_LINUX_LOG".into(), log.display().to_string());
@@ -185,19 +195,13 @@ pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: b
             args.extend(["--gpu".into(), s.gpu.clone()]);
         }
         // run.sh takes its first bare word as the game: it must come before any option value.
-        match game_input(build, default_game, true) {
-            Some(g) => args.push(resolve_game_exe(&g)?.display().to_string()),
-            None => warnings.push("No game folder set here: run.sh uses LARP_GAME_EXE from linux.env".into()),
-        }
+        let game = game_input(build, default_game, true).ok_or(Error::NoGame)?;
+        args.push(resolve_game_exe(&game)?.display().to_string());
         args.extend(["--console".into(), s.console.clone()]);
         if !s.stream_budget.trim().is_empty() {
             args.extend(["--stream-budget".into(), s.stream_budget.trim().into()]);
         }
-        let larp_args = words(&s.larp_args, "larp arguments")?;
-        if larp_args.iter().any(|a| !a.starts_with('-')) && game_input(build, default_game, true).is_none() {
-            warnings.push("A bare word in the larp arguments would be read by run.sh as the game".into());
-        }
-        args.extend(larp_args);
+        args.extend(words(&s.larp_args, "larp arguments")?);
         let mut game_args = Vec::new();
         if s.skip_intro {
             game_args.push("-skipToIIS".to_string());
@@ -334,6 +338,19 @@ mod tests {
         assert_eq!(p.env["LARP_UPSCALER_SCALE"], "performance");
         assert!(!p.env.contains_key("LARP_HDR"));
         assert_eq!(p.env["WINEPREFIX"], "/tmp/pfx-x");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn linux_plan_passes_the_game_first_when_only_a_variable_names_it() {
+        let dir = std::env::temp_dir().join(format!("larp-plan-env-{}", std::process::id()));
+        let mut b = fake_build(&dir);
+        let game = dir.join("game/game_scarlett_master.exe").display().to_string();
+        b.settings.env.push(EnvVar { key: "LARP_GAME_EXE".into(), value: game.clone(), enabled: true });
+        let p = plan_linux(&b, "", Path::new("/tmp/out"), false).unwrap();
+        // run.sh takes the first bare word as the game: it must not be "series-x".
+        assert_eq!(p.args[2], game);
+        assert_eq!(&p.args[3..5], &["--console".to_string(), "series-x".to_string()]);
         std::fs::remove_dir_all(&dir).ok();
     }
 

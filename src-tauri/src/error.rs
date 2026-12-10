@@ -66,9 +66,9 @@ impl Error {
             Error::NotABuild(_) => {
                 "Choose the folder that holds bin/larp.exe (the folder you unpacked the build into).".into()
             }
-            Error::NoGame => {
-                "Choose the game's folder under Game in this build's settings, or set a default game folder.".into()
-            }
+            Error::NoGame => "Choose the game's folder under Game in this build's settings, or set the game folder \
+                 for all builds in the sidebar (on Linux, LARP_GAME_EXE in linux.env also works)."
+                .into(),
             Error::GameNotInFolder(_) => {
                 "Choose the folder that holds game_scarlett_master.exe, or the exe itself.".into()
             }
