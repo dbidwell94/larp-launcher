@@ -57,7 +57,7 @@ script fixes only as they are added here.
 
 CI (`.gitea/workflows/appimage.yml`) builds an AppImage for every push to `master` and every pull request,
 kept with the run for 30 days. Pushing a tag `v<version>` (the version in `src-tauri/tauri.conf.json`) also
-publishes it as a release.
+publishes it as a release, here and on the GitHub mirror.
 
 ## Development
 
