@@ -1,0 +1,70 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+
+/* Night street under sodium lamps: blue-slate surfaces, one warm amber for what is live. */
+@theme {
+  --color-night: #161b26;
+  --color-panel: #1d2432;
+  --color-raised: #262f40;
+  --color-line: #313b4f;
+  --color-ink: #e4e7ee;
+  --color-dim: #8f99ac;
+  --color-faint: #636d80;
+  --color-sodium: #f2b33d;
+  --color-sodium-deep: #c98e1e;
+  --color-coral: #e8705f;
+  --color-teal: #5cc1a4;
+  --color-sky: #7fb2e5;
+
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-night font-sans text-[14px] leading-normal text-ink antialiased;
+    overflow: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sodium);
+    outline-offset: 2px;
+  }
+  input,
+  select,
+  textarea {
+    color-scheme: dark;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-sodium) 35%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* The lamp: a slow glow under Play while the game runs. */
+@keyframes lamp {
+  0%,
+  100% {
+    box-shadow: 0 -1px 0 0 var(--color-sodium), 0 -18px 40px -24px var(--color-sodium);
+  }
+  50% {
+    box-shadow: 0 -1px 0 0 var(--color-sodium), 0 -24px 56px -20px var(--color-sodium);
+  }
+}
+@utility animate-lamp {
+  animation: lamp 3.2s ease-in-out infinite;
+}

@@ -1,0 +1,424 @@
+mod detect;
+mod error;
+mod launch;
+mod logs;
+mod model;
+
+use anyhow::Context;
+use error::{Error, Result};
+use model::{now, AppState, Build, BuildView, Revert, Settings, Store};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+struct Inner {
+    store: Store,
+    /// Build id -> process id of the command started for it.
+    running: HashMap<String, u32>,
+}
+
+struct App(Mutex<Inner>);
+
+impl App {
+    /// A command that failed while holding the lock leaves the data as it was
+    /// last written, which is still good to use.
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn store_path(app: &AppHandle) -> anyhow::Result<PathBuf> {
+    let dir = app.path().app_config_dir().context("Could not find the settings folder")?;
+    Ok(dir.join("builds.json"))
+}
+
+fn output_dir(app: &AppHandle) -> Result<PathBuf> {
+    let dir = app.path().app_data_dir().context("Could not find the launcher's data folder")?;
+    Ok(dir.join("output"))
+}
+
+fn save(app: &AppHandle, store: &Store) -> Result<()> {
+    let p = store_path(app)?;
+    let fail = || format!("Could not save the build list to {}", p.display());
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d).with_context(fail)?;
+    }
+    let tmp = p.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(store).with_context(fail)?;
+    std::fs::write(&tmp, json).with_context(fail)?;
+    std::fs::rename(&tmp, &p).with_context(fail)?;
+    Ok(())
+}
+
+fn view(inner: &Inner, forgotten: Vec<String>) -> AppState {
+    let builds = inner
+        .store
+        .builds
+        .iter()
+        .map(|b| BuildView {
+            info: detect::inspect(Path::new(&b.path)),
+            running: inner.running.contains_key(&b.id),
+            build: b.clone(),
+        })
+        .collect();
+    AppState {
+        builds,
+        default_game_path: inner.store.default_game_path.clone(),
+        selected: inner.store.selected.clone(),
+        platform: if cfg!(windows) { "windows" } else { "linux" },
+        forgotten,
+    }
+}
+
+fn find<'a>(inner: &'a mut Inner, id: &str) -> Result<&'a mut Build> {
+    inner.store.builds.iter_mut().find(|b| b.id == id).ok_or(Error::UnknownBuild)
+}
+
+fn get<'a>(inner: &'a Inner, id: &str) -> Result<&'a Build> {
+    inner.store.builds.iter().find(|b| b.id == id).ok_or(Error::UnknownBuild)
+}
+
+/// Builds whose folder is gone, or no longer holds larp.exe, are forgotten.
+fn prune(inner: &mut Inner) -> Vec<String> {
+    let mut forgotten = Vec::new();
+    inner.store.builds.retain(|b| {
+        let keep = detect::is_build(Path::new(&b.path)) || inner.running.contains_key(&b.id);
+        if !keep {
+            forgotten.push(if b.label.is_empty() { b.path.clone() } else { b.label.clone() });
+        }
+        keep
+    });
+    if let Some(sel) = &inner.store.selected {
+        if !inner.store.builds.iter().any(|b| &b.id == sel) {
+            inner.store.selected = inner.store.builds.first().map(|b| b.id.clone());
+        }
+    }
+    forgotten
+}
+
+#[tauri::command]
+fn load_state(app: AppHandle, state: State<App>) -> Result<AppState> {
+    let mut inner = state.lock();
+    let forgotten = prune(&mut inner);
+    if !forgotten.is_empty() {
+        save(&app, &inner.store)?;
+    }
+    Ok(view(&inner, forgotten))
+}
+
+fn add_path(inner: &mut Inner, path: &Path) -> Option<String> {
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let p = canon.display().to_string();
+    if let Some(b) = inner.store.builds.iter().find(|b| b.path == p) {
+        return Some(b.id.clone());
+    }
+    if !detect::is_build(&canon) {
+        return None;
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    inner.store.builds.push(Build {
+        id: id.clone(),
+        path: p,
+        label: String::new(),
+        settings: Settings::default(),
+        revert: None,
+        added_at: now(),
+        last_launched: None,
+    });
+    Some(id)
+}
+
+#[tauri::command]
+fn add_build(app: AppHandle, state: State<App>, path: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    let id = add_path(&mut inner, Path::new(&path)).ok_or(Error::NotABuild(path))?;
+    inner.store.selected = Some(id);
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScanResult {
+    found: usize,
+    added: usize,
+    state: AppState,
+}
+
+#[tauri::command]
+fn scan_folder(app: AppHandle, state: State<App>, path: String) -> Result<ScanResult> {
+    let found = detect::scan(Path::new(&path));
+    let mut inner = state.lock();
+    let before = inner.store.builds.len();
+    let mut last = None;
+    for p in &found {
+        last = add_path(&mut inner, p).or(last);
+    }
+    let added = inner.store.builds.len() - before;
+    if added > 0 {
+        inner.store.selected = last;
+    }
+    save(&app, &inner.store)?;
+    Ok(ScanResult { found: found.len(), added, state: view(&inner, vec![]) })
+}
+
+#[tauri::command]
+fn remove_build(app: AppHandle, state: State<App>, id: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    if inner.running.contains_key(&id) {
+        return Err(Error::StillRunning);
+    }
+    inner.store.builds.retain(|b| b.id != id);
+    if inner.store.selected.as_deref() == Some(&id) {
+        inner.store.selected = inner.store.builds.first().map(|b| b.id.clone());
+    }
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn select_build(app: AppHandle, state: State<App>, id: String) -> Result<()> {
+    let mut inner = state.lock();
+    inner.store.selected = Some(id);
+    save(&app, &inner.store)
+}
+
+#[tauri::command]
+fn rename_build(app: AppHandle, state: State<App>, id: String, label: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    find(&mut inner, &id)?.label = label.trim().to_string();
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: State<App>, id: String, settings: Settings) -> Result<AppState> {
+    let mut inner = state.lock();
+    find(&mut inner, &id)?.settings = settings;
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn set_default_game(app: AppHandle, state: State<App>, path: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    inner.store.default_game_path = path.trim().to_string();
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// Copies one build's settings over another's, keeping the old ones for Revert.
+#[tauri::command]
+fn copy_settings(app: AppHandle, state: State<App>, from: String, to: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    let src = get(&inner, &from)?;
+    let settings = src.settings.clone();
+    let src_name = if src.label.is_empty() { detect::inspect(Path::new(&src.path)).name } else { src.label.clone() };
+    let dst = find(&mut inner, &to)?;
+    // A second copy keeps the first Revert point: Revert goes back to the user's own settings.
+    if dst.revert.is_none() {
+        dst.revert = Some(Revert { settings: dst.settings.clone(), copied_from: src_name, at: now() });
+    } else if let Some(r) = dst.revert.as_mut() {
+        r.copied_from = src_name;
+    }
+    dst.settings = settings;
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn revert_settings(app: AppHandle, state: State<App>, id: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    let b = find(&mut inner, &id)?;
+    let r = b.revert.take().ok_or(Error::NothingToRevert)?;
+    b.settings = r.settings;
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn dismiss_revert(app: AppHandle, state: State<App>, id: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    find(&mut inner, &id)?.revert = None;
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn preview_launch(app: AppHandle, state: State<App>, id: String) -> Result<launch::Plan> {
+    let inner = state.lock();
+    let b = get(&inner, &id)?;
+    launch::plan(b, &inner.store.default_game_path, &output_dir(&app)?)
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Exited {
+    id: String,
+    code: Option<i32>,
+    task: &'static str,
+}
+
+fn start(app: AppHandle, state: State<App>, id: String, setup: bool) -> Result<launch::Plan> {
+    let mut inner = state.lock();
+    if inner.running.contains_key(&id) {
+        return Err(Error::AlreadyRunning);
+    }
+    let default_game = inner.store.default_game_path.clone();
+    let b = find(&mut inner, &id)?;
+    let plan = if setup {
+        launch::plan_linux(b, &default_game, &output_dir(&app)?, true)?
+    } else {
+        launch::plan(b, &default_game, &output_dir(&app)?)?
+    };
+    let mut child = launch::spawn(&plan)?;
+    if !setup {
+        b.last_launched = Some(now());
+    }
+    inner.running.insert(id.clone(), child.id());
+    save(&app, &inner.store)?;
+    drop(inner);
+
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let code = child.wait().ok().and_then(|s| s.code());
+        if let Some(app) = handle.try_state::<App>() {
+            app.lock().running.remove(&id);
+        }
+        let _ = handle.emit("build-exited", Exited { id, code, task: if setup { "setup" } else { "game" } });
+    });
+    Ok(plan)
+}
+
+#[tauri::command]
+fn launch_build(app: AppHandle, state: State<App>, id: String) -> Result<launch::Plan> {
+    start(app, state, id, false)
+}
+
+#[tauri::command]
+fn run_setup(app: AppHandle, state: State<App>, id: String) -> Result<launch::Plan> {
+    if cfg!(windows) {
+        return Err(Error::SetupIsLinuxOnly);
+    }
+    start(app, state, id, true)
+}
+
+#[tauri::command]
+fn stop_build(state: State<App>, id: String) -> Result<()> {
+    let inner = state.lock();
+    let pid = *inner.running.get(&id).ok_or(Error::NotRunning)?;
+    launch::stop(pid);
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogSource {
+    label: String,
+    path: String,
+}
+
+#[tauri::command]
+fn log_sources(app: AppHandle, state: State<App>, id: String) -> Result<Vec<LogSource>> {
+    let inner = state.lock();
+    let b = get(&inner, &id)?;
+    let linux = !cfg!(windows);
+    let mut out = vec![LogSource {
+        label: "play.log".into(),
+        path: logs::resolve_log_path(Path::new(&b.path), &b.settings, linux).display().to_string(),
+    }];
+    if linux {
+        out.push(LogSource {
+            label: "Launcher output".into(),
+            path: output_dir(&app)?.join(format!("{}.log", b.id)).display().to_string(),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn read_log(path: String, offset: u64) -> Result<logs::LogChunk> {
+    Ok(logs::read_chunk(Path::new(&path), offset)?)
+}
+
+/// Copies linux/ from one build into another that has none (an AMD zip plus
+/// the Linux zip's scripts of the same version).
+#[tauri::command]
+fn copy_linux_scripts(state: State<App>, from: String, to: String) -> Result<AppState> {
+    let inner = state.lock();
+    let src = PathBuf::from(&get(&inner, &from)?.path).join("linux");
+    let dst = PathBuf::from(&get(&inner, &to)?.path).join("linux");
+    if dst.exists() {
+        return Err(Error::AlreadyExists(dst.display().to_string()));
+    }
+    if !src.join("run.sh").is_file() {
+        return Err(Error::NoLinuxScript("run.sh".into()));
+    }
+    copy_dir(&src, &dst).with_context(|| format!("Could not copy {} to {}", src.display(), dst.display()))?;
+    Ok(view(&inner, vec![]))
+}
+
+fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)? {
+        let e = e?;
+        let to = dst.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &to)?;
+        } else {
+            std::fs::copy(e.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn linux_env_file() -> String {
+    logs::linux_env_file().display().to_string()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() -> anyhow::Result<()> {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let path = store_path(app.handle())?;
+            let store: Store = match std::fs::read_to_string(&path) {
+                Err(_) => Store::default(),
+                Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| {
+                    // Keep an unreadable list rather than writing over it.
+                    eprintln!("{}: {e}; kept as builds.json.bad", path.display());
+                    let _ = std::fs::rename(&path, path.with_extension("json.bad"));
+                    Store::default()
+                }),
+            };
+            app.manage(App(Mutex::new(Inner { store, running: HashMap::new() })));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_state,
+            add_build,
+            scan_folder,
+            remove_build,
+            select_build,
+            rename_build,
+            save_settings,
+            set_default_game,
+            copy_settings,
+            revert_settings,
+            dismiss_revert,
+            preview_launch,
+            launch_build,
+            run_setup,
+            stop_build,
+            log_sources,
+            read_log,
+            copy_linux_scripts,
+            linux_env_file,
+        ])
+        .run(tauri::generate_context!())
+        .context("The launcher stopped with an error")
+}

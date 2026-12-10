@@ -1,0 +1,149 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface EnvVar {
+  key: string;
+  value: string;
+  enabled: boolean;
+}
+
+export interface Settings {
+  gamePath: string;
+  console: "series-x" | "series-s" | string;
+  frameRate: string;
+  streamBudget: string;
+  skipIntro: boolean;
+  env: EnvVar[];
+  larpArgs: string;
+  gameArgs: string;
+  larpHome: string;
+  protonPath: string;
+  gpu: string;
+  commandPrefix: string;
+  logPath: string;
+}
+
+export interface Revert {
+  settings: Settings;
+  copiedFrom: string;
+  at: number;
+}
+
+export interface BuildInfo {
+  name: string;
+  buildLine: string | null;
+  commit: string | null;
+  larpExe: string | null;
+  hasLinuxScripts: boolean;
+  hasWindowsScripts: boolean;
+  gameDirTxt: string | null;
+}
+
+export interface BuildView {
+  id: string;
+  path: string;
+  label: string;
+  settings: Settings;
+  revert: Revert | null;
+  addedAt: number;
+  lastLaunched: number | null;
+  info: BuildInfo;
+  running: boolean;
+}
+
+export interface AppState {
+  builds: BuildView[];
+  defaultGamePath: string;
+  selected: string | null;
+  platform: "linux" | "windows";
+  forgotten: string[];
+}
+
+export interface Plan {
+  program: string;
+  args: string[];
+  env: Record<string, string>;
+  clearLarpEnv: boolean;
+  cwd: string;
+  logPath: string;
+  outputPath: string | null;
+  warnings: string[];
+}
+
+export interface LogChunk {
+  text: string;
+  nextOffset: number;
+  reset: boolean;
+  exists: boolean;
+  size: number;
+}
+
+export interface LogSource {
+  label: string;
+  path: string;
+}
+
+export interface Exited {
+  id: string;
+  code: number | null;
+  task: "game" | "setup";
+}
+
+/** What every failed call turns into, whatever threw it. */
+export class AppError extends Error {
+  kind: string;
+  detail: string | null;
+  constructor(message: string, detail: string | null = null, kind = "other") {
+    super(message);
+    this.kind = kind;
+    this.detail = detail;
+  }
+}
+
+export function toAppError(e: unknown): AppError {
+  if (e instanceof AppError) return e;
+  if (e && typeof e === "object" && "message" in e) {
+    const o = e as { message: unknown; detail?: unknown; kind?: unknown };
+    return new AppError(
+      String(o.message),
+      typeof o.detail === "string" ? o.detail : null,
+      typeof o.kind === "string" ? o.kind : "other",
+    );
+  }
+  if (typeof e === "string") return new AppError(e);
+  return new AppError("Something went wrong", String(e));
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw toAppError(e);
+  }
+}
+
+export const api = {
+  loadState: () => call<AppState>("load_state"),
+  addBuild: (path: string) => call<AppState>("add_build", { path }),
+  scanFolder: (path: string) =>
+    call<{ found: number; added: number; state: AppState }>("scan_folder", { path }),
+  removeBuild: (id: string) => call<AppState>("remove_build", { id }),
+  selectBuild: (id: string) => call<void>("select_build", { id }),
+  renameBuild: (id: string, label: string) => call<AppState>("rename_build", { id, label }),
+  saveSettings: (id: string, settings: Settings) => call<AppState>("save_settings", { id, settings }),
+  setDefaultGame: (path: string) => call<AppState>("set_default_game", { path }),
+  copySettings: (from: string, to: string) => call<AppState>("copy_settings", { from, to }),
+  revertSettings: (id: string) => call<AppState>("revert_settings", { id }),
+  dismissRevert: (id: string) => call<AppState>("dismiss_revert", { id }),
+  previewLaunch: (id: string) => call<Plan>("preview_launch", { id }),
+  launch: (id: string) => call<Plan>("launch_build", { id }),
+  runSetup: (id: string) => call<Plan>("run_setup", { id }),
+  stop: (id: string) => call<void>("stop_build", { id }),
+  logSources: (id: string) => call<LogSource[]>("log_sources", { id }),
+  readLog: (path: string, offset: number) => call<LogChunk>("read_log", { path, offset }),
+  copyLinuxScripts: (from: string, to: string) => call<AppState>("copy_linux_scripts", { from, to }),
+  linuxEnvFile: () => call<string>("linux_env_file"),
+};
+
+export function displayName(b: BuildView): string {
+  return b.label || b.info.name;
+}

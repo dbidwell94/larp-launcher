@@ -1,0 +1,115 @@
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
+
+/// Every error a command returns. The UI shows `message` as the headline and
+/// `detail` (the causes, when there are any) below it.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0} is not a larp build")]
+    NotABuild(String),
+    #[error("That build is no longer in the list")]
+    UnknownBuild,
+    #[error("This build is already running")]
+    AlreadyRunning,
+    #[error("This build is not running")]
+    NotRunning,
+    #[error("Stop this build before removing it")]
+    StillRunning,
+    #[error("There are no earlier settings to go back to")]
+    NothingToRevert,
+    #[error("No game folder is set")]
+    NoGame,
+    #[error("The game was not found in {0}")]
+    GameNotInFolder(String),
+    #[error("The game path does not exist: {0}")]
+    GamePathMissing(String),
+    #[error("This build has no linux/{0}")]
+    NoLinuxScript(String),
+    #[error("This build has no larp.exe")]
+    NoLarpExe,
+    #[error("The quotes in {what} are not closed")]
+    UnclosedQuotes { what: &'static str, text: String },
+    #[error("Setup is only for Linux")]
+    SetupIsLinuxOnly,
+    #[error("{0} already exists")]
+    AlreadyExists(String),
+    #[error(transparent)]
+    Other(#[from] anyhow::Error),
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl Error {
+    fn kind(&self) -> &'static str {
+        match self {
+            Error::NotABuild(_) => "notABuild",
+            Error::UnknownBuild => "unknownBuild",
+            Error::AlreadyRunning => "alreadyRunning",
+            Error::NotRunning => "notRunning",
+            Error::StillRunning => "stillRunning",
+            Error::NothingToRevert => "nothingToRevert",
+            Error::NoGame => "noGame",
+            Error::GameNotInFolder(_) => "gameNotInFolder",
+            Error::GamePathMissing(_) => "gamePathMissing",
+            Error::NoLinuxScript(_) => "noLinuxScript",
+            Error::NoLarpExe => "noLarpExe",
+            Error::UnclosedQuotes { .. } => "unclosedQuotes",
+            Error::SetupIsLinuxOnly => "setupIsLinuxOnly",
+            Error::AlreadyExists(_) => "alreadyExists",
+            Error::Other(_) => "other",
+        }
+    }
+
+    /// What to do about it, or the causes behind it.
+    fn detail(&self) -> Option<String> {
+        Some(match self {
+            Error::NotABuild(_) => {
+                "Choose the folder that holds bin/larp.exe (the folder you unpacked the build into).".into()
+            }
+            Error::NoGame => {
+                "Choose the game's folder under Game in this build's settings, or set a default game folder.".into()
+            }
+            Error::GameNotInFolder(_) => {
+                "Choose the folder that holds game_scarlett_master.exe, or the exe itself.".into()
+            }
+            Error::NoLinuxScript(_) => "Copy the linux folder from the Linux package of the same version \
+                 (use Copy Linux scripts on the build's Setup tab)."
+                .into(),
+            Error::UnclosedQuotes { text, .. } => format!("Check the quotes in: {text}"),
+            Error::Other(e) => {
+                let causes: Vec<String> = e.chain().skip(1).map(|c| c.to_string()).collect();
+                if causes.is_empty() {
+                    return None;
+                }
+                causes.join(": ")
+            }
+            _ => return None,
+        })
+    }
+}
+
+impl Serialize for Error {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut st = s.serialize_struct("Error", 3)?;
+        st.serialize_field("kind", self.kind())?;
+        st.serialize_field("message", &self.to_string())?;
+        st.serialize_field("detail", &self.detail())?;
+        st.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context;
+
+    #[test]
+    fn other_errors_show_their_causes_as_detail() {
+        let io = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "permission denied");
+        let e: Error = Err::<(), _>(io).context("Could not save the build list").unwrap_err().into();
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["message"], "Could not save the build list");
+        assert_eq!(v["detail"], "permission denied");
+        assert_eq!(v["kind"], "other");
+    }
+}

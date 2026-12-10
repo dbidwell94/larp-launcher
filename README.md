@@ -1,0 +1,45 @@
+# larp launcher
+
+A desktop launcher for local larp builds, on Linux and Windows. Built with Tauri 2 and React.
+
+- **Builds you have on disk.** Add a build folder (the one with `bin/larp.exe`), or point the launcher at a
+  folder and it finds every build up to two levels down. The list is kept between runs; a build whose folder
+  is gone is dropped from it on the next start.
+- **Launch settings per build.** Console (Series X/S), frame rate, stream budget, intro, the common `LARP_`
+  graphics variables, any other environment variable (each can be switched off without deleting it), extra
+  larp and game arguments, and a command to run through (`gamemoderun`, `mangohud`, …). On Linux also the
+  data folder (`LARP_HOME`), Proton and the GPU vendor. The Build tab shows the exact command Play runs.
+- **Copy settings between builds.** Pick a source build, review what would change, copy. The build keeps its
+  earlier settings until you choose *Revert* or *Keep these*.
+- **Logs in the launcher.** `play.log` is followed live with terminal color codes removed, colored by level,
+  with a text filter, level toggles, and copy/open actions. On Linux the output of `run.sh` and `setup.sh` is
+  a second log.
+
+## How a build is started
+
+| Platform | What Play runs |
+| --- | --- |
+| Linux | The build's own `linux/run.sh` (umu-run + Proton), with the settings as its arguments and environment. Settings left empty fall back to `~/.config/larp/linux.env`, then to run.sh's defaults. Windows-only packages have no `linux/` folder: copy it from the Linux package of the same version on the Build tab. Run setup once per data folder. |
+| Windows | `bin\larp.exe` directly, with the defaults of the package's `bin\launch.ps1`, then its `user.env`, then the launcher's settings. Output goes to the package's `logs\play.log`, as with `series-x.cmd`. |
+
+The game folder can be set per build, or once for all builds in the sidebar; if neither is set, the build's
+own `game-dir.txt` (Windows) or `LARP_GAME_EXE` in `linux.env` (Linux) is used.
+
+## Development
+
+Needs Node, pnpm and Rust, plus [Tauri's system dependencies](https://tauri.app/start/prerequisites/)
+(webkit2gtk-4.1 on Linux).
+
+```sh
+pnpm install
+pnpm tauri dev          # run
+pnpm tauri build        # installers in src-tauri/target/release/bundle
+cd src-tauri && cargo test
+```
+
+The build list is stored in the app's config folder (`~/.config/dev.larp-launcher.app/builds.json` on Linux,
+`%APPDATA%\dev.larp-launcher.app\builds.json` on Windows).
+
+## License
+
+MIT
