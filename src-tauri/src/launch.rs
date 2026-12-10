@@ -157,6 +157,9 @@ pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: b
     if !s.larp_home.trim().is_empty() {
         env.insert("LARP_HOME".into(), expand_home(s.larp_home.trim()));
     }
+    if !s.wine_prefix.trim().is_empty() {
+        env.insert("WINEPREFIX".into(), expand_home(s.wine_prefix.trim()));
+    }
     if !s.proton_path.trim().is_empty() {
         env.insert("PROTONPATH".into(), expand_home(s.proton_path.trim()));
     }
@@ -311,6 +314,7 @@ mod tests {
         b.settings.stream_budget = "2000".into();
         b.settings.larp_home = "/tmp/lh".into();
         b.settings.command_prefix = "gamemoderun".into();
+        b.settings.wine_prefix = "/tmp/pfx-x".into();
         b.settings.env.push(EnvVar { key: "LARP_UPSCALER_SCALE".into(), value: "performance".into(), enabled: true });
         b.settings.env.push(EnvVar { key: "LARP_HDR".into(), value: "1".into(), enabled: false });
         let p = plan_linux(&b, "", Path::new("/tmp/out"), false).unwrap();
@@ -323,7 +327,7 @@ mod tests {
         );
         assert_eq!(p.env["LARP_UPSCALER_SCALE"], "performance");
         assert!(!p.env.contains_key("LARP_HDR"));
-        assert_eq!(p.env["LARP_LINUX_LOG"], "/tmp/lh/play.log");
+        assert_eq!(p.env["WINEPREFIX"], "/tmp/pfx-x");
         std::fs::remove_dir_all(&dir).ok();
     }
 

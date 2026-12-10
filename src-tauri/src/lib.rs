@@ -338,6 +338,81 @@ fn log_sources(app: AppHandle, state: State<App>, id: String) -> Result<Vec<LogS
     Ok(out)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FoundPrefix {
+    path: String,
+    initialized: bool,
+    /// Builds whose settings lead to this prefix.
+    used_by: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PrefixInfo {
+    /// What run.sh uses when this build sets no prefix.
+    auto: String,
+    /// What it uses now.
+    current: String,
+    current_initialized: bool,
+    found: Vec<FoundPrefix>,
+}
+
+/// The prefix a build will run in, and the prefixes already on disk to choose from.
+#[tauri::command]
+fn prefix_info(state: State<App>, id: String) -> Result<PrefixInfo> {
+    let inner = state.lock();
+    let b = get(&inner, &id)?;
+    let mut auto_settings = b.settings.clone();
+    auto_settings.wine_prefix.clear();
+    auto_settings.env.retain(|e| e.key != "WINEPREFIX");
+    let auto = logs::LinuxDirs::new(&auto_settings).prefix().0;
+    let current = logs::LinuxDirs::new(&b.settings).prefix().0;
+
+    let key = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut found: Vec<(PathBuf, FoundPrefix)> = Vec::new();
+    let mut note = |p: PathBuf, user: Option<String>| {
+        let k = key(&p);
+        if let Some((_, f)) = found.iter_mut().find(|(fk, _)| *fk == k) {
+            if let Some(u) = user {
+                if !f.used_by.contains(&u) {
+                    f.used_by.push(u);
+                }
+            }
+            return;
+        }
+        let initialized = logs::is_initialized_prefix(&p);
+        if !initialized && user.is_none() {
+            return;
+        }
+        found.push((
+            k,
+            FoundPrefix { path: p.display().to_string(), initialized, used_by: user.into_iter().collect() },
+        ));
+    };
+    for other in &inner.store.builds {
+        let name = if other.label.is_empty() { detect::inspect(Path::new(&other.path)).name } else { other.label.clone() };
+        note(logs::LinuxDirs::new(&other.settings).prefix().0, Some(name));
+    }
+    for root in logs::prefix_search_roots() {
+        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+        for e in entries.flatten() {
+            if e.path().is_dir() {
+                note(e.path(), None);
+            }
+        }
+    }
+    // Prefixes in use and set up first, then the rest.
+    let mut found: Vec<FoundPrefix> = found.into_iter().map(|(_, f)| f).collect();
+    found.sort_by_key(|f| (!f.initialized, f.used_by.is_empty(), f.path.clone()));
+    Ok(PrefixInfo {
+        auto: auto.display().to_string(),
+        current_initialized: logs::is_initialized_prefix(&current),
+        current: current.display().to_string(),
+        found,
+    })
+}
+
 #[tauri::command]
 fn read_log(path: String, offset: u64) -> Result<logs::LogChunk> {
     Ok(logs::read_chunk(Path::new(&path), offset)?)
@@ -416,6 +491,7 @@ pub fn run() -> anyhow::Result<()> {
             stop_build,
             log_sources,
             read_log,
+            prefix_info,
             copy_linux_scripts,
             linux_env_file,
         ])

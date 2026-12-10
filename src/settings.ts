@@ -71,6 +71,7 @@ const FIELDS: [keyof Settings, string][] = [
   ["gameArgs", "Game arguments"],
   ["commandPrefix", "Command prefix"],
   ["larpHome", "LARP_HOME"],
+  ["winePrefix", "Proton prefix"],
   ["protonPath", "Proton"],
   ["gpu", "GPU"],
   ["logPath", "Log file"],

@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { api, displayName, type AppState, type BuildView, type EnvVar, type Settings } from "./api";
+import { api, displayName, type AppState, type BuildView, type EnvVar, type PrefixInfo, type Settings } from "./api";
 import { KNOWN_KEYS, KNOWN_VARS, diffSettings, envValue, setEnv } from "./settings";
 import { useToasts } from "./toasts";
 import { Button, Field, Input, InputRow, Section, Segmented, Select, cx } from "./ui";
@@ -59,7 +59,7 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
 
   const setVar = (key: string, value: string) => update({ env: setEnv(draft.env, key, value) });
 
-  async function browse(field: "gamePath" | "larpHome" | "protonPath", title: string) {
+  async function browse(field: "gamePath" | "larpHome" | "winePrefix" | "protonPath", title: string) {
     try {
       const dir = await open({ directory: true, title });
       if (typeof dir === "string") update({ [field]: dir });
@@ -86,6 +86,21 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
       toasts.error(e);
     }
   }
+
+  // The prefix follows the saved settings (data folder, WINEPREFIX), so ask again after each save.
+  const [prefix, setPrefix] = useState<PrefixInfo | null>(null);
+  const savedKey = JSON.stringify(build.settings);
+  useEffect(() => {
+    if (!linux) return;
+    let live = true;
+    api
+      .prefixInfo(build.id)
+      .then((p) => live && setPrefix(p))
+      .catch(() => live && setPrefix(null));
+    return () => {
+      live = false;
+    };
+  }, [build.id, savedKey, linux, state.builds.length]);
 
   const customEnv = draft.env.map((e, i) => ({ e, i })).filter(({ e }) => !KNOWN_KEYS.has(e.key));
   const others = state.builds.filter((b) => b.id !== build.id);
@@ -249,6 +264,19 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
               </Button>
             </InputRow>
           </Field>
+          <Field label="Proton prefix" code="WINEPREFIX" help="Empty uses the one run.sh picks: WINEPREFIX in linux.env, or pfx in the data folder.">
+            <InputRow>
+              <Input
+                value={draft.winePrefix}
+                placeholder={prefix?.auto ?? "Automatic"}
+                onChange={(e) => update({ winePrefix: e.target.value })}
+              />
+              <Button variant="quiet" onClick={() => browse("winePrefix", "Choose a Proton prefix folder")}>
+                Browse
+              </Button>
+            </InputRow>
+            {prefix && <PrefixPicker info={prefix} onUse={(p) => update({ winePrefix: p === prefix.auto ? "" : p })} />}
+          </Field>
           <Field label="Proton" code="PROTONPATH">
             <InputRow>
               <Input
@@ -302,6 +330,43 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
             }
           }}
         />
+      )}
+    </div>
+  );
+}
+
+function PrefixPicker({ info, onUse }: { info: PrefixInfo; onUse: (path: string) => void }) {
+  const others = info.found.filter((f) => f.path !== info.current);
+  return (
+    <div className="mt-1 flex flex-col gap-2 text-[12.5px]">
+      <p className={info.currentInitialized ? "text-teal" : "text-sodium"}>
+        {info.currentInitialized
+          ? "This prefix is set up."
+          : "This prefix is not set up yet: run setup on the Build tab before playing."}
+      </p>
+      {others.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-dim">Prefixes found on this computer</span>
+          <ul className="flex flex-col overflow-hidden rounded-md border border-line">
+            {others.map((f) => (
+              <li key={f.path} className="flex items-center gap-3 border-t border-line/70 px-2.5 py-1.5 first:border-t-0">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-mono text-[12px] text-ink/90" title={f.path}>
+                    {f.path}
+                  </p>
+                  <p className="truncate text-faint">
+                    {f.usedBy.length > 0 ? `Used by ${f.usedBy.join(", ")}` : "Not used by a listed build"}
+                    {f.initialized ? "" : ", not set up yet"}
+                    {f.path === info.auto ? ", the automatic one" : ""}
+                  </p>
+                </div>
+                <Button small onClick={() => onUse(f.path)}>
+                  Use
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

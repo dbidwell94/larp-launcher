@@ -98,45 +98,101 @@ pub fn linux_env_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("larp/linux.env")
 }
 
+/// Where run.sh puts things for a build: its settings first (they are exported,
+/// and run.sh keeps exported variables), then linux.env, then its defaults.
+pub struct LinuxDirs<'a> {
+    s: &'a Settings,
+    file: HashMap<String, String>,
+}
+
+impl<'a> LinuxDirs<'a> {
+    pub fn new(s: &'a Settings) -> Self {
+        let file = std::fs::read_to_string(linux_env_file())
+            .map(|t| parse_env_file(&t))
+            .unwrap_or_default();
+        LinuxDirs { s, file }
+    }
+
+    #[cfg(test)]
+    pub fn with_file(s: &'a Settings, file: HashMap<String, String>) -> Self {
+        LinuxDirs { s, file }
+    }
+
+    fn setting(&self, k: &str) -> Option<String> {
+        self.s
+            .env
+            .iter()
+            .rev()
+            .find(|e| e.enabled && e.key == k && !e.value.is_empty())
+            .map(|e| expand_home(&e.value))
+    }
+
+    fn file_value(&self, k: &str) -> Option<String> {
+        self.file.get(k).filter(|v| !v.is_empty()).map(|v| expand_home(v))
+    }
+
+    /// LARP_LINUX_DATA: the prefix, saves and play.log live under it.
+    pub fn data(&self) -> PathBuf {
+        let home = (!self.s.larp_home.trim().is_empty())
+            .then(|| expand_home(self.s.larp_home.trim()))
+            .or_else(|| self.setting("LARP_HOME"));
+        // LARP_LINUX_DATA="${LARP_LINUX_DATA:-$LARP_HOME}" after linux.env is read.
+        self.setting("LARP_LINUX_DATA")
+            .or_else(|| self.file_value("LARP_LINUX_DATA"))
+            .or(home)
+            .or_else(|| self.file_value("LARP_HOME"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| xdg("XDG_DATA_HOME", ".local/share").join("larp"))
+    }
+
+    /// The prefix run.sh will use, and whether this build's settings chose it.
+    pub fn prefix(&self) -> (PathBuf, bool) {
+        if !self.s.wine_prefix.trim().is_empty() {
+            return (PathBuf::from(expand_home(self.s.wine_prefix.trim())), true);
+        }
+        if let Some(p) = self.setting("WINEPREFIX") {
+            return (PathBuf::from(p), true);
+        }
+        let auto = self
+            .file_value("WINEPREFIX")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.data().join("pfx"));
+        (auto, false)
+    }
+
+    pub fn log(&self) -> PathBuf {
+        self.setting("LARP_LINUX_LOG")
+            .or_else(|| self.file_value("LARP_LINUX_LOG"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.data().join("play.log"))
+    }
+}
+
 /// The play.log a build writes, worked out the way linux/run.sh and
 /// bin/launch.ps1 do.
 pub fn resolve_log_path(build_root: &Path, s: &Settings, linux: bool) -> PathBuf {
     if !s.log_path.trim().is_empty() {
         return PathBuf::from(expand_home(s.log_path.trim()));
     }
-    let env_of = |k: &str| {
-        s.env
-            .iter()
-            .rev()
-            .find(|e| e.enabled && e.key == k && !e.value.is_empty())
-            .map(|e| expand_home(&e.value))
-    };
     if !linux {
         return build_root.join("logs").join("play.log");
     }
-    if let Some(p) = env_of("LARP_LINUX_LOG") {
-        return PathBuf::from(p);
+    LinuxDirs::new(s).log()
+}
+
+/// A Proton prefix as umu-run and run.sh use it: a folder with pfx/system.reg in it.
+pub fn is_initialized_prefix(p: &Path) -> bool {
+    p.join("pfx").join("system.reg").is_file()
+}
+
+/// Folders that may hold Proton prefixes for larp, besides the builds' own.
+pub fn prefix_search_roots() -> Vec<PathBuf> {
+    let mut roots = vec![xdg("XDG_DATA_HOME", ".local/share").join("larp")];
+    if let Some(h) = home_dir() {
+        // umu-run's default place: ~/Games/umu/<GAMEID>.
+        roots.push(h.join("Games").join("umu"));
     }
-    let file_env = std::fs::read_to_string(linux_env_file())
-        .map(|t| parse_env_file(&t))
-        .unwrap_or_default();
-    let from_file = |k: &str| file_env.get(k).filter(|v| !v.is_empty()).map(|v| expand_home(v));
-    let home = (!s.larp_home.trim().is_empty())
-        .then(|| expand_home(s.larp_home.trim()))
-        .or_else(|| env_of("LARP_HOME"));
-    // run.sh: an exported variable wins over linux.env, and LARP_LINUX_LOG over
-    // LARP_LINUX_DATA over LARP_HOME.
-    if let Some(log) = from_file("LARP_LINUX_LOG") {
-        return PathBuf::from(log);
-    }
-    let data = env_of("LARP_LINUX_DATA")
-        .or_else(|| from_file("LARP_LINUX_DATA"))
-        .or(home)
-        .or_else(|| from_file("LARP_HOME"));
-    match data {
-        Some(d) => PathBuf::from(d).join("play.log"),
-        None => xdg("XDG_DATA_HOME", ".local/share").join("larp/play.log"),
-    }
+    roots
 }
 
 #[derive(Serialize)]
@@ -225,10 +281,34 @@ mod tests {
         assert_eq!(resolve_log_path(Path::new("/b"), &s, false), PathBuf::from("/b/logs/play.log"));
     }
 
+    fn file(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
     #[test]
-    fn larp_home_setting_decides_linux_log() {
+    fn larp_home_setting_decides_linux_log_and_prefix() {
         let s = Settings { larp_home: "/data/larp".into(), ..Settings::default() };
-        assert_eq!(resolve_log_path(Path::new("/b"), &s, true), PathBuf::from("/data/larp/play.log"));
+        let d = LinuxDirs::with_file(&s, file(&[("LARP_HOME", "/elsewhere")]));
+        assert_eq!(d.log(), PathBuf::from("/data/larp/play.log"));
+        assert_eq!(d.prefix(), (PathBuf::from("/data/larp/pfx"), false));
+    }
+
+    #[test]
+    fn prefix_comes_from_setting_then_linux_env_then_data_folder() {
+        let mut s = Settings::default();
+        let env = file(&[("LARP_HOME", "/h"), ("WINEPREFIX", "/env/pfx")]);
+        assert_eq!(LinuxDirs::with_file(&s, env.clone()).prefix(), (PathBuf::from("/env/pfx"), false));
+        assert_eq!(LinuxDirs::with_file(&s, file(&[("LARP_HOME", "/h")])).prefix(), (PathBuf::from("/h/pfx"), false));
+        s.wine_prefix = "/mine".into();
+        assert_eq!(LinuxDirs::with_file(&s, env).prefix(), (PathBuf::from("/mine"), true));
+    }
+
+    #[test]
+    fn linux_data_file_value_beats_larp_home_setting() {
+        // run.sh: LARP_LINUX_DATA="${LARP_LINUX_DATA:-$LARP_HOME}" after sourcing linux.env.
+        let s = Settings { larp_home: "/home-setting".into(), ..Settings::default() };
+        let d = LinuxDirs::with_file(&s, file(&[("LARP_LINUX_DATA", "/data-file")]));
+        assert_eq!(d.data(), PathBuf::from("/data-file"));
     }
 
     #[test]

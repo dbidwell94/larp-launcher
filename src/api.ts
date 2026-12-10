@@ -16,6 +16,7 @@ export interface Settings {
   larpArgs: string;
   gameArgs: string;
   larpHome: string;
+  winePrefix: string;
   protonPath: string;
   gpu: string;
   commandPrefix: string;
@@ -67,6 +68,19 @@ export interface Plan {
   logPath: string;
   outputPath: string | null;
   warnings: string[];
+}
+
+export interface FoundPrefix {
+  path: string;
+  initialized: boolean;
+  usedBy: string[];
+}
+
+export interface PrefixInfo {
+  auto: string;
+  current: string;
+  currentInitialized: boolean;
+  found: FoundPrefix[];
 }
 
 export interface LogChunk {
@@ -141,6 +155,7 @@ export const api = {
   logSources: (id: string) => call<LogSource[]>("log_sources", { id }),
   readLog: (path: string, offset: number) => call<LogChunk>("read_log", { path, offset }),
   copyLinuxScripts: (from: string, to: string) => call<AppState>("copy_linux_scripts", { from, to }),
+  prefixInfo: (id: string) => call<PrefixInfo>("prefix_info", { id }),
   linuxEnvFile: () => call<string>("linux_env_file"),
 };
 
