@@ -79,7 +79,7 @@ impl Error {
                 "Choose the folder that holds game_scarlett_master.exe, or the exe itself.".into()
             }
             Error::NoLinuxScript(_) => "Copy the linux folder from the Linux package of the same version \
-                 (use Copy Linux scripts on the build's Setup tab)."
+                 (Copy Linux scripts, on this build's Build tab)."
                 .into(),
             Error::SavesInUse(_) => {
                 "Two games writing one set of saves at once can lose progress. Stop the other build first.".into()
