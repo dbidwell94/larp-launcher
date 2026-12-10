@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, displayName, type AppState, type Exited } from "./api";
 import { BuildPanel } from "./BuildPanel";
@@ -6,6 +7,7 @@ import { LaunchBar, type LastExit } from "./LaunchBar";
 import { LogsPanel } from "./LogsPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { Sidebar } from "./Sidebar";
+import { useImports } from "./imports";
 import { useToasts } from "./toasts";
 import { Button, cx } from "./ui";
 
@@ -26,8 +28,38 @@ export function App() {
   const [epoch, setEpoch] = useState(0);
   const [exits, setExits] = useState<Record<string, LastExit>>({});
   const [started, setStarted] = useState<Record<string, number>>({});
+  const [dropping, setDropping] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const imports = useImports(setState);
+  const importRef = useRef(imports.importZip);
+  importRef.current = imports.importZip;
+
+  // Zips dropped on the window are unpacked and added; dropped folders are added as they are.
+  useEffect(() => {
+    const un = getCurrentWebview().onDragDropEvent(async (ev) => {
+      const p = ev.payload;
+      if (p.type === "enter" || p.type === "over") setDropping(true);
+      else if (p.type === "leave") setDropping(false);
+      else if (p.type === "drop") {
+        setDropping(false);
+        for (const path of p.paths) {
+          if (/\.zip$/i.test(path)) {
+            void importRef.current(path);
+          } else {
+            try {
+              setState(await api.addBuild(path));
+            } catch (e) {
+              toasts.error(e);
+            }
+          }
+        }
+      }
+    });
+    return () => {
+      void un.then((f) => f());
+    };
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -120,8 +152,16 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full">
-      <Sidebar state={state} setState={setState} onSelect={select} />
+    <div className="relative flex h-full">
+      {dropping && (
+        <div className="pointer-events-none absolute inset-3 z-50 grid place-items-center rounded-xl border-2 border-dashed border-sodium bg-night/85">
+          <div className="text-center">
+            <p className="text-[18px] font-semibold">Drop to add the build</p>
+            <p className="mt-1 text-dim">A zip is unpacked beside your other builds; a folder is added as it is.</p>
+          </div>
+        </div>
+      )}
+      <Sidebar state={state} setState={setState} onSelect={select} imports={imports.jobs} onPickZip={imports.pickZip} />
       {build ? (
         <main className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-end gap-6 border-b border-line px-8 pt-5">
@@ -194,8 +234,9 @@ export function App() {
           <div className="max-w-md">
             <h1 className="text-[22px] font-semibold">Add a larp build to start</h1>
             <p className="mt-2 text-dim">
-              Pick the folder you unpacked a build into (the one with bin/larp.exe), or let the launcher find every build in a
-              folder. Builds stay listed until you remove them or their folder is deleted.
+              Drop a downloaded build zip on this window, or pick the folder you unpacked a build into (the one with
+              bin/larp.exe), or let the launcher find every build in a folder. Builds stay listed until you remove them
+              or their folder is deleted.
             </p>
           </div>
         </main>

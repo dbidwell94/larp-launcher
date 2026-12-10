@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { api, displayName, type AppState } from "./api";
+import { baseName, type ImportJob } from "./imports";
 import { useToasts } from "./toasts";
 import { Button, Input, cx } from "./ui";
 
@@ -8,11 +9,14 @@ interface Props {
   state: AppState;
   setState: (s: AppState) => void;
   onSelect: (id: string) => void;
+  imports: ImportJob[];
+  onPickZip: () => void;
 }
 
-export function Sidebar({ state, setState, onSelect }: Props) {
+export function Sidebar({ state, setState, onSelect, imports, onPickZip }: Props) {
   const toasts = useToasts();
   const [game, setGame] = useState(state.defaultGamePath);
+  const [adding, setAdding] = useState(false);
   useEffect(() => setGame(state.defaultGamePath), [state.defaultGamePath]);
 
   async function addBuild() {
@@ -120,7 +124,46 @@ export function Sidebar({ state, setState, onSelect }: Props) {
       </nav>
 
       <div className="flex flex-col gap-1.5 px-4 pt-3">
-        <Button onClick={addBuild}>Add build…</Button>
+        {imports.map((j) => (
+          <div key={j.zip} className="mb-1" role="status">
+            <p className="truncate text-[12.5px]" title={j.zip}>
+              Unpacking {baseName(j.zip)}
+            </p>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-line">
+              <div
+                className="h-full bg-sodium transition-[width]"
+                style={{ width: `${j.total ? Math.round((j.done / j.total) * 100) : 2}%` }}
+              />
+            </div>
+          </div>
+        ))}
+        {adding ? (
+          <div className="flex flex-col gap-1.5 rounded-md border border-line p-1.5">
+            <Button
+              onClick={() => {
+                setAdding(false);
+                onPickZip();
+              }}
+            >
+              From a zip…
+            </Button>
+            <Button
+              onClick={() => {
+                setAdding(false);
+                void addBuild();
+              }}
+            >
+              From an unpacked folder…
+            </Button>
+            <Button variant="quiet" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <Button onClick={() => setAdding(true)} title="Or drop a zip or folder on the window">
+            Add build…
+          </Button>
+        )}
         <Button variant="quiet" onClick={scan}>
           Find builds in a folder…
         </Button>

@@ -2,8 +2,10 @@
 
 A desktop launcher for local larp builds, on Linux and Windows. Built with Tauri 2 and React.
 
-- **Builds you have on disk.** Add a build folder (the one with `bin/larp.exe`), or point the launcher at a
-  folder and it finds every build up to two levels down. The list is kept between runs; a build whose folder
+- **Builds you have on disk.** Drop a downloaded build zip on the window (or choose *Add build… → From a zip*)
+  and it is unpacked beside your other builds, into a folder named after the zip, and added. Or add a build
+  folder (the one with `bin/larp.exe`), or point the launcher at a folder and it finds every build up to two
+  levels down. The list is kept between runs; a build whose folder
   is gone is dropped from it on the next start.
 - **Launch settings per build.** Console (Series X/S), frame rate, stream budget, intro, the common `LARP_`
   graphics variables, any other environment variable (each can be switched off without deleting it), extra

@@ -37,6 +37,10 @@ pub enum Error {
     SetupIsLinuxOnly,
     #[error("{0} already exists")]
     AlreadyExists(String),
+    #[error("{0} holds no larp build")]
+    ZipNotABuild(String),
+    #[error("Choose where to put builds")]
+    NoImportFolder,
     #[error(transparent)]
     Other(#[from] anyhow::Error),
 }
@@ -62,6 +66,8 @@ impl Error {
             Error::UnclosedQuotes { .. } => "unclosedQuotes",
             Error::SetupIsLinuxOnly => "setupIsLinuxOnly",
             Error::AlreadyExists(_) => "alreadyExists",
+            Error::ZipNotABuild(_) => "zipNotABuild",
+            Error::NoImportFolder => "noImportFolder",
             Error::Other(_) => "other",
         }
     }
@@ -84,6 +90,8 @@ impl Error {
             Error::SavesInUse(_) => {
                 "Two games writing one set of saves at once can lose progress. Stop the other build first.".into()
             }
+            Error::ZipNotABuild(_) => "A larp build zip has bin/larp.exe in it. Nothing was unpacked.".into(),
+            Error::NoImportFolder => "No builds are listed yet, so there is no folder to put this one beside.".into(),
             Error::UnclosedQuotes { text, .. } => format!("Check the quotes in: {text}"),
             Error::Other(e) => {
                 let causes: Vec<String> = e.chain().skip(1).map(|c| c.to_string()).collect();

@@ -1,5 +1,6 @@
 mod detect;
 mod error;
+mod import;
 mod launch;
 mod logs;
 mod model;
@@ -140,6 +141,52 @@ fn add_build(app: AppHandle, state: State<App>, path: String) -> Result<AppState
     inner.store.selected = Some(id);
     save(&app, &inner.store)?;
     Ok(view(&inner, vec![]))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportProgress {
+    zip: String,
+    done: u64,
+    total: u64,
+}
+
+/// Unpacks a build zip into `parent`, or beside the listed builds, and adds it.
+#[tauri::command]
+async fn import_zip(app: AppHandle, path: String, parent: Option<String>) -> Result<AppState> {
+    let parent = match parent.filter(|p| !p.trim().is_empty()) {
+        Some(p) => PathBuf::from(p),
+        None => {
+            let st = app.try_state::<App>().ok_or(Error::UnknownBuild)?;
+            let inner = st.lock();
+            import::peer_dir(inner.store.builds.iter().map(|b| b.path.as_str())).ok_or(Error::NoImportFolder)?
+        }
+    };
+    let zip = PathBuf::from(&path);
+    let emitter = app.clone();
+    let dest = tauri::async_runtime::spawn_blocking(move || {
+        let report = |done: u64, total: u64| {
+            let _ = emitter.emit("import-progress", ImportProgress { zip: path.clone(), done, total });
+        };
+        import::unpack(&zip, &parent, import::Progress { report: &report })
+    })
+    .await
+    .context("The import stopped unexpectedly")
+    .map_err(Error::from)??;
+
+    let st = app.try_state::<App>().ok_or(Error::UnknownBuild)?;
+    let mut inner = st.lock();
+    let id = add_path(&mut inner, &dest).ok_or_else(|| Error::NotABuild(dest.display().to_string()))?;
+    inner.store.selected = Some(id);
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// Where a zip would be unpacked without asking: beside most listed builds.
+#[tauri::command]
+fn import_folder(state: State<App>) -> Option<String> {
+    let inner = state.lock();
+    import::peer_dir(inner.store.builds.iter().map(|b| b.path.as_str())).map(|p| p.display().to_string())
 }
 
 #[derive(Serialize)]
@@ -708,6 +755,8 @@ pub fn run() -> anyhow::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            import_zip,
+            import_folder,
             load_state,
             add_build,
             scan_folder,

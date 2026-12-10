@@ -185,6 +185,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export const api = {
   loadState: () => call<AppState>("load_state"),
   addBuild: (path: string) => call<AppState>("add_build", { path }),
+  importZip: (path: string, parent: string | null) => call<AppState>("import_zip", { path, parent }),
+  importFolder: () => call<string | null>("import_folder"),
   scanFolder: (path: string) =>
     call<{ found: number; added: number; state: AppState }>("scan_folder", { path }),
   removeBuild: (id: string) => call<AppState>("remove_build", { id }),
