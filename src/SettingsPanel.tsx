@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { api, displayName, type AppState, type BuildView, type EnvVar, type PrefixInfo, type Settings } from "./api";
+import { api, displayName, type AppState, type BuildView, type EnvVar, type PrefixInfo, type ProtonInfo, type ProtonVersion, type Settings } from "./api";
 import { KNOWN_KEYS, KNOWN_VARS, diffSettings, envValue, setEnv } from "./settings";
 import { useToasts } from "./toasts";
 import { Button, Field, Input, InputRow, Section, Segmented, Select, cx } from "./ui";
@@ -278,16 +278,13 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
             {prefix && <PrefixPicker info={prefix} onUse={(p) => update({ winePrefix: p === prefix.auto ? "" : p })} />}
           </Field>
           <Field label="Proton" code="PROTONPATH">
-            <InputRow>
-              <Input
-                value={draft.protonPath}
-                placeholder="Found by run.sh"
-                onChange={(e) => update({ protonPath: e.target.value })}
-              />
-              <Button variant="quiet" onClick={() => browse("protonPath", "Choose a Proton folder")}>
-                Browse
-              </Button>
-            </InputRow>
+            <ProtonPicker
+              buildId={build.id}
+              savedKey={savedKey}
+              value={draft.protonPath}
+              onChange={(protonPath) => update({ protonPath })}
+              onBrowse={() => browse("protonPath", "Choose a Proton folder (the one with the proton script)")}
+            />
           </Field>
           <Field label="GPU">
             <div>
@@ -333,6 +330,97 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
       )}
     </div>
   );
+}
+
+function ProtonPicker({
+  buildId,
+  savedKey,
+  value,
+  onChange,
+  onBrowse,
+}: {
+  buildId: string;
+  savedKey: string;
+  value: string;
+  onChange: (path: string) => void;
+  onBrowse: () => void;
+}) {
+  const [info, setInfo] = useState<ProtonInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .protonVersions(buildId)
+      .then((i) => live && (setInfo(i), setError(null)))
+      .catch((e) => live && setError([e.message, e.detail].filter(Boolean).join(": ")));
+    return () => {
+      live = false;
+    };
+  }, [buildId, savedKey]);
+
+  const installed = info?.installed ?? [];
+  const byPath = (p: string | null) => installed.find((v) => v.path === p);
+  const auto = info?.automatic ? (byPath(info.automatic)?.name ?? baseName(info.automatic)) : null;
+  const chosen = byPath(value);
+  const sources = [...new Set(installed.map((v) => v.source))];
+  const label = (v: ProtonVersion) => `${v.name}${v.fsr4 ? " (FSR 4)" : ""}${v.warning ? " (not recommended)" : ""}`;
+
+  let note: string;
+  let tone = "text-dim";
+  if (error) {
+    note = error;
+    tone = "text-coral";
+  } else if (!info) {
+    note = "Looking for installed Proton versions…";
+  } else if (chosen?.warning) {
+    note = chosen.warning;
+    tone = "text-sodium";
+  } else if (value && !chosen) {
+    note = "A Proton folder of your own. It must hold the proton script.";
+  } else if (value) {
+    note = chosen?.fsr4 ? "This Proton can swap FSR 3.1 for FSR 4." : "This Proton runs FSR 3.1 only.";
+  } else if (auto) {
+    note = "Automatic is what this build's run.sh picks: on AMD it prefers a Proton that can run FSR 4.";
+  } else {
+    note = info.automaticError ?? "run.sh finds no Proton it can use.";
+    tone = "text-sodium";
+  }
+
+  return (
+    <>
+      <InputRow>
+        <Select
+          value={value}
+          aria-label="Proton version"
+          onChange={(e) => (e.target.value === BROWSE ? onBrowse() : onChange(e.target.value))}
+        >
+          <option value="">{auto ? `Automatic: ${auto}` : "Automatic"}</option>
+          {sources.map((src) => (
+            <optgroup key={src} label={src}>
+              {installed
+                .filter((v) => v.source === src)
+                .map((v) => (
+                  <option key={v.path} value={v.path}>
+                    {label(v)}
+                  </option>
+                ))}
+            </optgroup>
+          ))}
+          {value && !chosen && <option value={value}>{`Other: ${value}`}</option>}
+          <option value={BROWSE}>Choose a folder…</option>
+        </Select>
+      </InputRow>
+      <p className={cx("text-[12.5px]", tone)}>{note}</p>
+      {value && <p className="truncate font-mono text-[11.5px] text-faint" title={value}>{value}</p>}
+    </>
+  );
+}
+
+const BROWSE = "__browse__";
+
+function baseName(p: string): string {
+  return p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 }
 
 function PrefixPicker({ info, onUse }: { info: PrefixInfo; onUse: (path: string) => void }) {

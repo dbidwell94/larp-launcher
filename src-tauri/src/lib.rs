@@ -3,6 +3,7 @@ mod error;
 mod launch;
 mod logs;
 mod model;
+mod proton;
 
 use anyhow::Context;
 use error::{Error, Result};
@@ -413,6 +414,39 @@ fn prefix_info(state: State<App>, id: String) -> Result<PrefixInfo> {
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProtonInfo {
+    installed: Vec<proton::ProtonVersion>,
+    /// What run.sh picks for this build when no Proton is chosen.
+    automatic: Option<String>,
+    /// Why that could not be worked out.
+    automatic_error: Option<String>,
+}
+
+/// Installed Proton versions, and which one the build's run.sh would pick itself.
+#[tauri::command]
+async fn proton_versions(app: AppHandle, id: String) -> Result<ProtonInfo> {
+    let (root, env) = {
+        let st = app.try_state::<App>().ok_or(Error::UnknownBuild)?;
+        let inner = st.lock();
+        let b = get(&inner, &id)?;
+        (PathBuf::from(&b.path), launch::linux_env(&b.settings))
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let installed = proton::installed();
+        let (automatic, automatic_error) = match proton::automatic(&root, &env) {
+            Ok(Some(p)) => (Some(p), None),
+            Ok(None) => (None, Some("run.sh finds no Proton it can use. Install one through Steam, or choose a folder.".to_string())),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        ProtonInfo { installed, automatic, automatic_error }
+    })
+    .await
+    .context("Could not look for Proton versions")
+    .map_err(Error::from)
+}
+
 #[tauri::command]
 fn read_log(path: String, offset: u64) -> Result<logs::LogChunk> {
     Ok(logs::read_chunk(Path::new(&path), offset)?)
@@ -492,6 +526,7 @@ pub fn run() -> anyhow::Result<()> {
             log_sources,
             read_log,
             prefix_info,
+            proton_versions,
             copy_linux_scripts,
             linux_env_file,
         ])

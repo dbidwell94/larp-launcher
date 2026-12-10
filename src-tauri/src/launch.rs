@@ -140,19 +140,8 @@ fn plan_windows(build: &Build, default_game: &str) -> Result<Plan> {
     })
 }
 
-/// linux/run.sh with this build's settings as its environment and arguments.
-pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: bool) -> Result<Plan> {
-    let root = PathBuf::from(&build.path);
-    let s = &build.settings;
-    let script_name = if setup { "setup.sh" } else { "run.sh" };
-    let script = root.join("linux").join(script_name);
-    if !script.is_file() {
-        return Err(Error::NoLinuxScript(script_name.into()));
-    }
-    if find_larp_exe(&root).is_none() {
-        return Err(Error::NoLarpExe);
-    }
-    let mut warnings = Vec::new();
+/// The variables run.sh gets from a build's settings.
+pub fn linux_env(s: &Settings) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     if !s.larp_home.trim().is_empty() {
         env.insert("LARP_HOME".into(), expand_home(s.larp_home.trim()));
@@ -169,6 +158,23 @@ pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: b
     for (k, v) in user_env(s) {
         env.insert(k.to_string(), v.to_string());
     }
+    env
+}
+
+/// linux/run.sh with this build's settings as its environment and arguments.
+pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: bool) -> Result<Plan> {
+    let root = PathBuf::from(&build.path);
+    let s = &build.settings;
+    let script_name = if setup { "setup.sh" } else { "run.sh" };
+    let script = root.join("linux").join(script_name);
+    if !script.is_file() {
+        return Err(Error::NoLinuxScript(script_name.into()));
+    }
+    if find_larp_exe(&root).is_none() {
+        return Err(Error::NoLarpExe);
+    }
+    let mut warnings = Vec::new();
+    let mut env = linux_env(s);
     let log = resolve_log_path(&root, s, true);
     env.insert("LARP_LINUX_LOG".into(), log.display().to_string());
 

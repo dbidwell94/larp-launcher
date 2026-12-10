@@ -83,6 +83,20 @@ export interface PrefixInfo {
   found: FoundPrefix[];
 }
 
+export interface ProtonVersion {
+  path: string;
+  name: string;
+  source: string;
+  fsr4: boolean;
+  warning: string | null;
+}
+
+export interface ProtonInfo {
+  installed: ProtonVersion[];
+  automatic: string | null;
+  automaticError: string | null;
+}
+
 export interface LogChunk {
   text: string;
   nextOffset: number;
@@ -156,6 +170,7 @@ export const api = {
   readLog: (path: string, offset: number) => call<LogChunk>("read_log", { path, offset }),
   copyLinuxScripts: (from: string, to: string) => call<AppState>("copy_linux_scripts", { from, to }),
   prefixInfo: (id: string) => call<PrefixInfo>("prefix_info", { id }),
+  protonVersions: (id: string) => call<ProtonInfo>("proton_versions", { id }),
   linuxEnvFile: () => call<string>("linux_env_file"),
 };
 
