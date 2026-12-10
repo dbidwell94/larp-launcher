@@ -88,7 +88,7 @@ jobs:
         run: |
           version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
           case "${{ gitea.ref }}" in
-            refs/tags/v*) name="larp-launcher-${version}-x86_64.AppImage" ;;
+            refs/tags/v*) name="larp-launcher-x86_64.AppImage" ;;
             *) name="larp-launcher-${version}-$(git rev-parse --short=8 HEAD)-x86_64.AppImage" ;;
           esac
           mkdir -p out
@@ -133,7 +133,7 @@ jobs:
           if release="$(api "https://api.github.com/repos/$GH_REPO/releases/tags/$TAG" 2>/dev/null)"; then
             id="$(field id <<<"$release")"
           else
-            body="$(node -e 'console.log(JSON.stringify({tag_name:process.argv[1],target_commitish:process.argv[2],name:"larp launcher "+process.argv[1]}))' "$TAG" "$SHA")"
+            body="$(node -e 'console.log(JSON.stringify({tag_name:process.argv[1],target_commitish:process.argv[2],name:"larp launcher "+process.argv[1],make_latest:"true"}))' "$TAG" "$SHA")"
             id="$(api -X POST "https://api.github.com/repos/$GH_REPO/releases" -d "$body" | field id)"
           fi
 
