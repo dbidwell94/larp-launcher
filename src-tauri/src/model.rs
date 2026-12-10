@@ -109,11 +109,19 @@ pub struct Store {
     pub selected: Option<String>,
     /// Keep the screen on and the computer awake while a game runs.
     pub keep_awake: bool,
+    /// Named settings, for any build.
+    pub profiles: Vec<crate::profiles::Profile>,
 }
 
 impl Default for Store {
     fn default() -> Self {
-        Store { builds: Vec::new(), default_game_path: String::new(), selected: None, keep_awake: true }
+        Store {
+            builds: Vec::new(),
+            default_game_path: String::new(),
+            selected: None,
+            keep_awake: true,
+            profiles: Vec::new(),
+        }
     }
 }
 
@@ -148,6 +156,7 @@ pub struct AppState {
     pub default_game_path: String,
     pub selected: Option<String>,
     pub keep_awake: bool,
+    pub profiles: Vec<crate::profiles::Profile>,
     pub platform: &'static str,
     /// Builds forgotten on this load because their folder is gone.
     pub forgotten: Vec<String>,

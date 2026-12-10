@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -244,5 +244,46 @@ export function PathSelect({
       {value && !chosen && <option value={value}>{value}</option>}
       <option value={BROWSE}>Choose a folder…</option>
     </Select>
+  );
+}
+
+/** A modal over the window; Escape or a click outside closes it. */
+export function Dialog({
+  title,
+  onClose,
+  width = "w-[640px]",
+  children,
+}: {
+  title: ReactNode;
+  onClose: () => void;
+  width?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="fixed inset-0 z-40 grid place-items-center bg-night/75 p-6"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        className={cx(
+          "flex max-h-[85vh] max-w-full flex-col rounded-xl border border-line bg-panel p-6 shadow-[0_24px_64px_-16px_rgb(0_0_0/0.8)]",
+          width,
+        )}
+      >
+        <h2 id={id} className="text-[17px] font-semibold">
+          {title}
+        </h2>
+        {children}
+      </div>
+    </div>
   );
 }

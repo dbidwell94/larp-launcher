@@ -8,6 +8,13 @@ Each release's notes are taken from its section below, so a version must have on
 
 ## [Unreleased]
 
+### Added
+
+- Share codes: copy a build's settings as a short code to send to someone, and paste one to see
+  what it changes before applying it. Folders are left out, so a code works on any computer.
+- Saved settings: keep settings under a name, apply them to any build (Revert goes back), update,
+  rename or delete them, and copy a share code for any of them. Pasted codes can be saved too.
+
 ### Fixed
 
 - Linux: games launched from the AppImage no longer inherit its environment, which stopped

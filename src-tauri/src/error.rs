@@ -45,6 +45,12 @@ pub enum Error {
     CannotDelete(String),
     #[error("The folder could not be moved to the trash")]
     TrashFailed(String),
+    #[error("That share code can't be used: {0}")]
+    BadShareCode(String),
+    #[error("Those saved settings are no longer there")]
+    UnknownProfile,
+    #[error("Give the settings a name")]
+    NoProfileName,
     #[error(transparent)]
     Other(#[from] anyhow::Error),
 }
@@ -74,6 +80,9 @@ impl Error {
             Error::NoImportFolder => "noImportFolder",
             Error::CannotDelete(_) => "cannotDelete",
             Error::TrashFailed(_) => "trashFailed",
+            Error::BadShareCode(_) => "badShareCode",
+            Error::UnknownProfile => "unknownProfile",
+            Error::NoProfileName => "noProfileName",
             Error::Other(_) => "other",
         }
     }

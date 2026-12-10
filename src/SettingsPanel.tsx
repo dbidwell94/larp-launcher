@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api, type AppState, type BuildView, type Discovery, type KnownPath, type PrefixInfo, type Settings } from "./api";
 import { CopyDialog } from "./CopyDialog";
+import { PasteDialog, ProfilesSection, useCopyCode } from "./Profiles";
 import { SavesSection } from "./SavesSection";
 import { EnvTable, ProtonPicker, RunThrough, VarValue } from "./fields";
 import { GRAPHICS, KNOWN_KEYS, envValue, setEnv } from "./settings";
@@ -22,6 +23,8 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
   const [draft, setDraft] = useState<Settings>(build.settings);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved">("idle");
   const [copying, setCopying] = useState(false);
+  const [pasting, setPasting] = useState(false);
+  const copyCode = useCopyCode();
   const pending = useRef<Settings | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const linux = state.platform === "linux";
@@ -147,10 +150,18 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
         <span aria-live="polite" className={cx("text-[12.5px]", saved === "saved" ? "text-teal" : "text-dim")}>
           {saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}
         </span>
+        <Button variant="quiet" onClick={() => copyCode(() => api.shareCode(draft, ""), "these settings")}>
+          Copy share code
+        </Button>
+        <Button variant="quiet" onClick={() => setPasting(true)}>
+          Paste share code…
+        </Button>
         <Button variant="quiet" disabled={others.length === 0} onClick={() => setCopying(true)}>
-          Copy settings from another build…
+          Copy from another build…
         </Button>
       </div>
+
+      <ProfilesSection build={build} state={state} setState={setState} flush={flush} onReplaced={onReplaced} />
 
       <Section title="Game">
         <Field label="Game folder" help={gameHelp(build, state)}>
@@ -340,6 +351,34 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
           <Input value={draft.logPath} placeholder="Automatic" onChange={(e) => update({ logPath: e.target.value })} />
         </Field>
       </Section>
+
+      {pasting && (
+        <PasteDialog
+          draft={draft}
+          onClose={() => setPasting(false)}
+          onApply={async (code) => {
+            try {
+              await flush();
+              setState(await api.applyShareCode(build.id, code));
+              setPasting(false);
+              onReplaced();
+              toasts.info("Share code applied", "Use Revert at the top to go back.", "ok");
+            } catch (e) {
+              toasts.error(e);
+            }
+          }}
+          onSave={async (code, name) => {
+            try {
+              setState(await api.saveSharedProfile(code, name));
+              toasts.info(`Saved as ${name.trim()}`, "Apply it from Saved settings.", "ok");
+              return true;
+            } catch (e) {
+              toasts.error(e);
+              return false;
+            }
+          }}
+        />
+      )}
 
       {copying && (
         <CopyDialog

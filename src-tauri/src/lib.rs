@@ -7,6 +7,7 @@ mod import;
 mod launch;
 mod logs;
 mod model;
+mod profiles;
 mod proton;
 mod saves;
 mod scripts;
@@ -85,6 +86,7 @@ fn view(inner: &Inner, forgotten: Vec<String>) -> AppState {
         default_game_path: inner.store.default_game_path.clone(),
         selected: inner.store.selected.clone(),
         keep_awake: inner.store.keep_awake,
+        profiles: inner.store.profiles.clone(),
         platform: if cfg!(windows) { "windows" } else { "linux" },
         forgotten,
     }
@@ -330,14 +332,140 @@ fn copy_settings(app: AppHandle, state: State<App>, from: String, to: String) ->
     let src = get(&inner, &from)?;
     let settings = src.settings.clone();
     let src_name = if src.label.is_empty() { detect::inspect(Path::new(&src.path)).name } else { src.label.clone() };
-    let dst = find(&mut inner, &to)?;
+    replace_settings(find(&mut inner, &to)?, settings, src_name);
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// Puts `settings` on a build, keeping the old ones for Revert.
+fn replace_settings(dst: &mut Build, settings: Settings, from: String) {
     // A second copy keeps the first Revert point: Revert goes back to the user's own settings.
     if dst.revert.is_none() {
-        dst.revert = Some(Revert { settings: dst.settings.clone(), copied_from: src_name, at: now() });
+        dst.revert = Some(Revert { settings: dst.settings.clone(), copied_from: from, at: now() });
     } else if let Some(r) = dst.revert.as_mut() {
-        r.copied_from = src_name;
+        r.copied_from = from;
     }
     dst.settings = settings;
+}
+
+fn profile_name(name: &str) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::NoProfileName);
+    }
+    Ok(name.to_string())
+}
+
+fn find_profile<'a>(inner: &'a mut Inner, id: &str) -> Result<&'a mut profiles::Profile> {
+    inner.store.profiles.iter_mut().find(|p| p.id == id).ok_or(Error::UnknownProfile)
+}
+
+/// A share code for settings (as shown, saved or not), under the sender's name for them.
+#[tauri::command]
+fn share_code(settings: Settings, name: String) -> Result<String> {
+    profiles::encode(&profiles::Shared { name: name.trim().to_string(), settings: profiles::Portable::of(&settings) })
+}
+
+#[tauri::command]
+fn profile_share_code(state: State<App>, profile: String) -> Result<String> {
+    let mut inner = state.lock();
+    let p = find_profile(&mut inner, &profile)?;
+    profiles::encode(&profiles::Shared { name: p.name.clone(), settings: p.settings.clone() })
+}
+
+/// What a share code holds, to show before it is used.
+#[tauri::command]
+fn read_share_code(code: String) -> Result<profiles::Shared> {
+    profiles::decode(&code)
+}
+
+#[tauri::command]
+fn apply_share_code(app: AppHandle, state: State<App>, id: String, code: String) -> Result<AppState> {
+    let shared = profiles::decode(&code)?;
+    let mut inner = state.lock();
+    let b = find(&mut inner, &id)?;
+    let settings = shared.applied_to(&b.settings);
+    let from = if shared.name.is_empty() { "a share code".to_string() } else { shared.name };
+    replace_settings(b, settings, from);
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// Saves a build's settings, folders included, under a name.
+#[tauri::command]
+fn save_profile(app: AppHandle, state: State<App>, id: String, name: String) -> Result<AppState> {
+    let name = profile_name(&name)?;
+    let mut inner = state.lock();
+    let s = get(&inner, &id)?.settings.clone();
+    inner.store.profiles.push(profiles::Profile {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        settings: profiles::Portable::of(&s),
+        folders: Some(profiles::Folders::of(&s)),
+        saved_at: now(),
+    });
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// Saves a share code's settings under a name, without folders.
+#[tauri::command]
+fn save_shared_profile(app: AppHandle, state: State<App>, code: String, name: String) -> Result<AppState> {
+    let shared = profiles::decode(&code)?;
+    let name = profile_name(&name)?;
+    let mut inner = state.lock();
+    inner.store.profiles.push(profiles::Profile {
+        id: uuid::Uuid::new_v4().to_string(),
+        name,
+        settings: shared.settings,
+        folders: None,
+        saved_at: now(),
+    });
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+/// Replaces saved settings with a build's current ones, folders included.
+#[tauri::command]
+fn update_profile(app: AppHandle, state: State<App>, profile: String, id: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    let s = get(&inner, &id)?.settings.clone();
+    let p = find_profile(&mut inner, &profile)?;
+    p.settings = profiles::Portable::of(&s);
+    p.folders = Some(profiles::Folders::of(&s));
+    p.saved_at = now();
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn rename_profile(app: AppHandle, state: State<App>, profile: String, name: String) -> Result<AppState> {
+    let name = profile_name(&name)?;
+    let mut inner = state.lock();
+    find_profile(&mut inner, &profile)?.name = name;
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn delete_profile(app: AppHandle, state: State<App>, profile: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    let before = inner.store.profiles.len();
+    inner.store.profiles.retain(|p| p.id != profile);
+    if inner.store.profiles.len() == before {
+        return Err(Error::UnknownProfile);
+    }
+    save(&app, &inner.store)?;
+    Ok(view(&inner, vec![]))
+}
+
+#[tauri::command]
+fn apply_profile(app: AppHandle, state: State<App>, profile: String, id: String) -> Result<AppState> {
+    let mut inner = state.lock();
+    let p = find_profile(&mut inner, &profile)?.clone();
+    let b = find(&mut inner, &id)?;
+    let settings = p.applied_to(&b.settings);
+    replace_settings(b, settings, p.name);
     save(&app, &inner.store)?;
     Ok(view(&inner, vec![]))
 }
@@ -811,6 +939,7 @@ pub fn run() -> anyhow::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let path = store_path(app.handle())?;
             let store: Store = match std::fs::read_to_string(&path) {
@@ -841,6 +970,16 @@ pub fn run() -> anyhow::Result<()> {
             save_settings,
             set_default_game,
             copy_settings,
+            share_code,
+            profile_share_code,
+            read_share_code,
+            apply_share_code,
+            save_profile,
+            save_shared_profile,
+            update_profile,
+            rename_profile,
+            delete_profile,
+            apply_profile,
             revert_settings,
             dismiss_revert,
             preview_launch,

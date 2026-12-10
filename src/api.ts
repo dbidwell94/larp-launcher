@@ -24,6 +24,29 @@ export interface Settings {
   logPath: string;
 }
 
+/** The settings a share code carries: the rest are folders on one computer. */
+export type PortableSettings = Pick<
+  Settings,
+  "console" | "frameRate" | "streamBudget" | "skipIntro" | "env" | "larpArgs" | "gameArgs" | "gpu" | "commandPrefix"
+>;
+
+export type Folders = Pick<Settings, "gamePath" | "larpHome" | "savesDir" | "winePrefix" | "protonPath" | "logPath">;
+
+export interface Profile {
+  id: string;
+  name: string;
+  settings: PortableSettings;
+  /** Saved from a build here. null: from a share code, so applying it keeps the build's folders. */
+  folders: Folders | null;
+  savedAt: number;
+}
+
+/** What a share code holds. */
+export interface Shared {
+  name: string;
+  settings: PortableSettings;
+}
+
 export interface Revert {
   settings: Settings;
   copiedFrom: string;
@@ -59,6 +82,7 @@ export interface AppState {
   defaultGamePath: string;
   selected: string | null;
   keepAwake: boolean;
+  profiles: Profile[];
   platform: "linux" | "windows";
   forgotten: string[];
 }
@@ -207,6 +231,16 @@ export const api = {
   saveSettings: (id: string, settings: Settings) => call<AppState>("save_settings", { id, settings }),
   setDefaultGame: (path: string) => call<AppState>("set_default_game", { path }),
   copySettings: (from: string, to: string) => call<AppState>("copy_settings", { from, to }),
+  shareCode: (settings: Settings, name: string) => call<string>("share_code", { settings, name }),
+  profileShareCode: (profile: string) => call<string>("profile_share_code", { profile }),
+  readShareCode: (code: string) => call<Shared>("read_share_code", { code }),
+  applyShareCode: (id: string, code: string) => call<AppState>("apply_share_code", { id, code }),
+  saveProfile: (id: string, name: string) => call<AppState>("save_profile", { id, name }),
+  saveSharedProfile: (code: string, name: string) => call<AppState>("save_shared_profile", { code, name }),
+  updateProfile: (profile: string, id: string) => call<AppState>("update_profile", { profile, id }),
+  renameProfile: (profile: string, name: string) => call<AppState>("rename_profile", { profile, name }),
+  deleteProfile: (profile: string) => call<AppState>("delete_profile", { profile }),
+  applyProfile: (profile: string, id: string) => call<AppState>("apply_profile", { profile, id }),
   revertSettings: (id: string) => call<AppState>("revert_settings", { id }),
   dismissRevert: (id: string) => call<AppState>("dismiss_revert", { id }),
   previewLaunch: (id: string) => call<Plan>("preview_launch", { id }),
