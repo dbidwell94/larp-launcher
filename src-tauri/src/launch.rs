@@ -255,6 +255,7 @@ fn with_prefix(prefix: Vec<String>, program: String, args: Vec<String>) -> (Stri
 pub fn spawn(plan: &Plan) -> Result<std::process::Child> {
     let mut cmd = Command::new(&plan.program);
     cmd.args(&plan.args).current_dir(&plan.cwd).stdin(Stdio::null());
+    crate::appimage::restore_env(&mut cmd);
     if plan.clear_larp_env {
         for (k, _) in std::env::vars_os() {
             if k.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {

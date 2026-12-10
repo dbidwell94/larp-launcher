@@ -1,4 +1,5 @@
 mod detect;
+mod appimage;
 mod awake;
 mod delete;
 mod error;

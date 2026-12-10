@@ -199,7 +199,9 @@ pub fn automatic(common: &Path, env: &BTreeMap<String, String>) -> Result<Option
 larp_load_dirs >/dev/null 2>&1 || true
 unset PROTONPATH
 larp_find_proton 2>/dev/null"#;
-    let mut child = Command::new("bash")
+    let mut cmd = Command::new("bash");
+    crate::appimage::restore_env(&mut cmd);
+    let mut child = cmd
         .args(["-c", script, "larp-find-proton"])
         .arg(common)
         .envs(env.iter().filter(|(k, _)| k.as_str() != "PROTONPATH"))
