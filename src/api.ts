@@ -36,6 +36,8 @@ export interface BuildInfo {
   commit: string | null;
   larpExe: string | null;
   hasLinuxScripts: boolean;
+  /** Whose linux/ scripts: the build's own, the launcher's, or none yet. */
+  linuxScripts: "official" | "launcher" | "none";
   hasWindowsScripts: boolean;
   gameDirTxt: string | null;
 }

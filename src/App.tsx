@@ -187,8 +187,6 @@ export function App() {
               setTab("logs");
             }}
             onConsole={setConsole}
-            needsScripts={state.platform === "linux" && !build.info.hasLinuxScripts}
-            onShowBuild={() => setTab("build")}
           />
         </main>
       ) : (

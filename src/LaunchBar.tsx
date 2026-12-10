@@ -17,22 +17,9 @@ interface Props {
   onStarted: () => void;
   onShowLogs: () => void;
   onConsole: (console: string) => void;
-  /** Linux, and the build has no linux/run.sh to start it with. */
-  needsScripts: boolean;
-  onShowBuild: () => void;
 }
 
-export function LaunchBar({
-  build,
-  setState,
-  lastExit,
-  startedAt,
-  onStarted,
-  onShowLogs,
-  onConsole,
-  needsScripts,
-  onShowBuild,
-}: Props) {
+export function LaunchBar({ build, setState, lastExit, startedAt, onStarted, onShowLogs, onConsole }: Props) {
   const toasts = useToasts();
   const [busy, setBusy] = useState(false);
   const [logPath, setLogPath] = useState<string | null>(null);
@@ -89,15 +76,6 @@ export function LaunchBar({
         </button>
       </>
     );
-  } else if (needsScripts) {
-    status = (
-      <span className="flex items-center gap-3 text-sodium">
-        This build has no Linux scripts (linux/run.sh), so it can't start yet.
-        <Button variant="link" onClick={onShowBuild}>
-          Add them
-        </Button>
-      </span>
-    );
   } else if (lastExit) {
     const ok = lastExit.code === 0;
     const what = lastExit.task === "setup" ? "Setup" : "larp";
@@ -131,7 +109,7 @@ export function LaunchBar({
           Stop
         </Button>
       ) : (
-        <Button variant="primary" onClick={play} disabled={busy || needsScripts} className="h-10! w-28 text-[15px]">
+        <Button variant="primary" onClick={play} disabled={busy} className="h-10! w-28 text-[15px]">
           {busy ? "Starting…" : "Play"}
         </Button>
       )}

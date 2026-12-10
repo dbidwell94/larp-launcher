@@ -33,7 +33,7 @@ export function BuildPanel({ build, state, setState, onShowLogs }: Props) {
     };
   }, [build.id, build.settings, state.defaultGamePath]);
 
-  const scriptSources = state.builds.filter((b) => b.id !== build.id && b.info.hasLinuxScripts);
+  const scriptSources = state.builds.filter((b) => b.id !== build.id && b.info.linuxScripts === "official");
   useEffect(() => setScriptsFrom(scriptSources[0]?.id ?? ""), [build.id, scriptSources.length]);
 
   async function rename() {
@@ -112,39 +112,45 @@ export function BuildPanel({ build, state, setState, onShowLogs }: Props) {
         <Info label="larp.exe">
           <span className="font-mono text-[12.5px] break-all">{build.info.larpExe ?? "Missing"}</span>
         </Info>
-        {linux && <Info label="Linux scripts">{build.info.hasLinuxScripts ? "linux/run.sh" : "None"}</Info>}
+        {linux && (
+          <Info label="Linux scripts">
+            {build.info.linuxScripts === "official"
+              ? "larp's own (linux/run.sh)"
+              : build.info.linuxScripts === "launcher"
+                ? "The launcher's, as this build ships none"
+                : "None: the launcher adds its own when the build first starts"}
+          </Info>
+        )}
       </Section>
 
       {linux && (
         <Section
           title="Linux setup"
-          note={
-            build.info.hasLinuxScripts
-              ? "setup.sh prepares the Proton prefix for this build's data folder. Run it once per data folder, and again when a build's notes ask for it."
-              : "This build has no linux folder (Windows packages don't ship one). Copy it from the Linux package of the same version."
-          }
+          note="Setup prepares the Proton prefix for this build's data folder: run it once per data folder, and again when a build's notes ask for it."
         >
-          {build.info.hasLinuxScripts ? (
-            <div>
-              <Button onClick={setup} disabled={build.running}>
-                Run setup
-              </Button>
-            </div>
-          ) : scriptSources.length === 0 ? (
-            <p className="text-dim">No other listed build has Linux scripts. Add the Linux package of this version first.</p>
-          ) : (
-            <InputRow>
-              <Select className="max-w-80" value={scriptsFrom} onChange={(e) => setScriptsFrom(e.target.value)} aria-label="Copy from">
-                {scriptSources.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {displayName(b)}
-                  </option>
-                ))}
-              </Select>
-              <Button onClick={copyScripts} disabled={!scriptsFrom}>
-                Copy Linux scripts
-              </Button>
-            </InputRow>
+          <div>
+            <Button onClick={setup} disabled={build.running}>
+              Run setup
+            </Button>
+          </div>
+          {build.info.linuxScripts !== "official" && scriptSources.length > 0 && (
+            <Field
+              label="larp's scripts"
+              help="Windows packages ship no Linux scripts, so this build uses the launcher's. To use larp's own instead, copy them from the Linux package of the same version; they replace the launcher's."
+            >
+              <InputRow>
+                <Select className="max-w-80" value={scriptsFrom} onChange={(e) => setScriptsFrom(e.target.value)} aria-label="Copy from">
+                  {scriptSources.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {displayName(b)}
+                    </option>
+                  ))}
+                </Select>
+                <Button onClick={copyScripts} disabled={!scriptsFrom || build.running}>
+                  Copy Linux scripts
+                </Button>
+              </InputRow>
+            </Field>
           )}
         </Section>
       )}

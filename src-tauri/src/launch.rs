@@ -181,13 +181,19 @@ pub fn plan_linux(build: &Build, default_game: &str, output_dir: &Path, setup: b
     let s = &build.settings;
     let script_name = if setup { "setup.sh" } else { "run.sh" };
     let script = root.join("linux").join(script_name);
-    if !script.is_file() {
+    let mut warnings = Vec::new();
+    if crate::scripts::kind(&root) == crate::scripts::Kind::None {
+        warnings.push(
+            "This build ships no Linux scripts, so the launcher puts its own in linux/ when it starts. \
+             Builds that have larp's scripts always use those."
+                .to_string(),
+        );
+    } else if !script.is_file() {
         return Err(Error::NoLinuxScript(script_name.into()));
     }
     if find_larp_exe(&root).is_none() {
         return Err(Error::NoLarpExe);
     }
-    let warnings = Vec::new();
     let mut env = linux_env(s);
     let log = resolve_log_path(&root, s, true);
     env.insert("LARP_LINUX_LOG".into(), log.display().to_string());

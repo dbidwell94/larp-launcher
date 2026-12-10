@@ -5,6 +5,7 @@ mod logs;
 mod model;
 mod proton;
 mod saves;
+mod scripts;
 
 use anyhow::Context;
 use error::{Error, Result};
@@ -281,6 +282,11 @@ fn start(app: AppHandle, state: State<App>, id: String, setup: bool) -> Result<l
         }
     }
     let b = find(&mut inner, &id)?;
+    if linux {
+        // A build without Linux scripts gets the launcher's; a build's own are never touched.
+        scripts::install(Path::new(&b.path))
+            .with_context(|| format!("Could not add the launcher's Linux scripts to {}", b.path))?;
+    }
     let plan = if setup {
         launch::plan_linux(b, &default_game, &output_dir(&app)?, true)?
     } else {
@@ -446,6 +452,7 @@ struct ProtonInfo {
 /// Installed Proton versions, and which one the build's run.sh would pick itself.
 #[tauri::command]
 async fn proton_versions(app: AppHandle, id: String) -> Result<ProtonInfo> {
+    let scratch = app.path().app_data_dir().context("Could not find the launcher's data folder")?;
     let (root, env) = {
         let st = app.try_state::<App>().ok_or(Error::UnknownBuild)?;
         let inner = st.lock();
@@ -454,7 +461,8 @@ async fn proton_versions(app: AppHandle, id: String) -> Result<ProtonInfo> {
     };
     tauri::async_runtime::spawn_blocking(move || {
         let installed = proton::installed();
-        let (automatic, automatic_error) = match proton::automatic(&root, &env) {
+        let found = scripts::common_sh(&root, &scratch).map_err(Error::from).and_then(|c| proton::automatic(&c, &env));
+        let (automatic, automatic_error) = match found {
             Ok(Some(p)) => (Some(p), None),
             Ok(None) => (None, Some("run.sh finds no Proton it can use. Install one through Steam, or choose a folder.".to_string())),
             Err(e) => (None, Some(e.to_string())),
@@ -658,10 +666,16 @@ fn copy_linux_scripts(state: State<App>, from: String, to: String) -> Result<App
     let inner = state.lock();
     let src = PathBuf::from(&get(&inner, &from)?.path).join("linux");
     let dst = PathBuf::from(&get(&inner, &to)?.path).join("linux");
+    let to_root = PathBuf::from(&get(&inner, &to)?.path);
+    if scripts::kind(&to_root) == scripts::Kind::Launcher {
+        // larp's own scripts replace the launcher's.
+        scripts::remove(&to_root)?;
+    }
     if dst.exists() {
         return Err(Error::AlreadyExists(dst.display().to_string()));
     }
-    if !src.join("run.sh").is_file() {
+    let from_root = src.parent().map(Path::to_path_buf).unwrap_or_default();
+    if scripts::kind(&from_root) != scripts::Kind::Official {
         return Err(Error::NoLinuxScript("run.sh".into()));
     }
     saves::copy_dir(&src, &dst).with_context(|| format!("Could not copy {} to {}", src.display(), dst.display()))?;

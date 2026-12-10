@@ -118,6 +118,8 @@ pub struct BuildInfo {
     pub commit: Option<String>,
     pub larp_exe: Option<String>,
     pub has_linux_scripts: bool,
+    /// Whose linux/ scripts the build has: its own, the launcher's, or none.
+    pub linux_scripts: crate::scripts::Kind,
     pub has_windows_scripts: bool,
     pub game_dir_txt: Option<String>,
 }

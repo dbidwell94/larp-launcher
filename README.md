@@ -23,11 +23,26 @@ A desktop launcher for local larp builds, on Linux and Windows. Built with Tauri
 
 | Platform | What Play runs |
 | --- | --- |
-| Linux | The build's own `linux/run.sh` (umu-run + Proton), with the settings as its arguments and environment. Settings left empty fall back to `~/.config/larp/linux.env`, then to run.sh's defaults. Windows-only packages have no `linux/` folder: copy it from the Linux package of the same version on the Build tab. Run setup once per data folder. |
+| Linux | The build's own `linux/run.sh` (umu-run + Proton), with the settings as its arguments and environment. Settings left empty fall back to `~/.config/larp/linux.env`, then to run.sh's defaults. Windows-only packages have no `linux/` folder; for those the launcher puts its own scripts there (see below). Run setup once per data folder. |
 | Windows | `bin\larp.exe` directly, with the defaults of the package's `bin\launch.ps1`, then its `user.env`, then the launcher's settings. Output goes to the package's `logs\play.log`, as with `series-x.cmd`. |
 
 The game folder can be set per build, or once for all builds in the sidebar; if neither is set, the build's
 own `game-dir.txt` (Windows) or `LARP_GAME_EXE` in `linux.env` (Linux) is used.
+
+### Builds without Linux scripts
+
+Packages made for Windows ship no `linux/` folder. When such a build is first started or set up on Linux, the
+launcher writes its own `run.sh`, `setup.sh` and `common.sh` into the build's `linux/`, marked by
+`linux/LAUNCHER-SCRIPTS.txt` (source in `src-tauri/scripts/`). They take the same arguments and read the same
+`linux.env` as larp's scripts: they pick a Proton (FSR 4 capable ones first on AMD, skipping versions known to
+fail on RADV), set the Wine paths, FSR/DLSS and GPU variables, and run `bin/larp.exe` with umu-run, with its
+output in `play.log`. Setup makes the prefix and installs `d3dcompiler_47.dll` for ray tracing (needs
+`winetricks`, plus `curl` and `cabextract` to replace the old 2013 file).
+
+A build that has larp's own scripts always uses them; the launcher never changes them. The launcher's copy
+is updated when the launcher's scripts change, and is replaced if larp's scripts are copied in from another
+build on the Build tab. They cover starting the game, not larp's build tooling, and they follow larp's
+script fixes only as they are added here.
 
 ## Development
 

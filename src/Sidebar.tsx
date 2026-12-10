@@ -108,8 +108,6 @@ export function Sidebar({ state, setState, onSelect }: Props) {
                         <span className="size-1.5 rounded-full bg-sodium" aria-hidden="true" />
                         <span className="text-sodium">Running</span>
                       </>
-                    ) : state.platform === "linux" && !b.info.hasLinuxScripts ? (
-                      <span className="text-sodium">Needs Linux scripts</span>
                     ) : (
                       folderOf(b.path)
                     )}

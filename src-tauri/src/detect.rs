@@ -54,6 +54,7 @@ pub fn inspect(root: &Path) -> BuildInfo {
         commit,
         larp_exe: find_larp_exe(root).map(|p| p.display().to_string()),
         has_linux_scripts: root.join("linux/run.sh").is_file(),
+        linux_scripts: crate::scripts::kind(root),
         has_windows_scripts: root.join("bin/launch.ps1").is_file(),
         game_dir_txt,
     }

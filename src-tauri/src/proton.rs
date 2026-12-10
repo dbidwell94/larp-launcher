@@ -188,10 +188,9 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     pa.len().cmp(&pb.len())
 }
 
-/// The Proton this build's run.sh picks when PROTONPATH is not set: asked of the
-/// build's own linux/common.sh, whose rules change between releases.
-pub fn automatic(build_root: &Path, env: &BTreeMap<String, String>) -> Result<Option<String>> {
-    let common = build_root.join("linux/common.sh");
+/// The Proton run.sh picks when PROTONPATH is not set: asked of the common.sh
+/// it uses (the build's own, whose rules change between releases, or the launcher's).
+pub fn automatic(common: &Path, env: &BTreeMap<String, String>) -> Result<Option<String>> {
     if !common.is_file() {
         return Err(Error::NoLinuxScript("common.sh".into()));
     }
@@ -202,7 +201,7 @@ unset PROTONPATH
 larp_find_proton 2>/dev/null"#;
     let mut child = Command::new("bash")
         .args(["-c", script, "larp-find-proton"])
-        .arg(&common)
+        .arg(common)
         .envs(env.iter().filter(|(k, _)| k.as_str() != "PROTONPATH"))
         .env_remove("PROTONPATH")
         .stdin(Stdio::null())
@@ -265,7 +264,7 @@ mod machine {
             println!("{:<28} {:<16} fsr4={} {:?}  {}", v.name, v.source, v.fsr4, v.warning, v.path);
         }
         if let Ok(root) = std::env::var("LARP_PROBE_BUILD") {
-            println!("automatic: {:?}", super::automatic(std::path::Path::new(&root), &Default::default()).map_err(|e| e.to_string()));
+            println!("automatic: {:?}", super::automatic(&std::path::Path::new(&root).join("linux/common.sh"), &Default::default()).map_err(|e| e.to_string()));
         }
     }
 }
