@@ -16,6 +16,7 @@ export interface Settings {
   larpArgs: string;
   gameArgs: string;
   larpHome: string;
+  savesDir: string;
   winePrefix: string;
   protonPath: string;
   gpu: string;
@@ -110,6 +111,23 @@ export interface Discovery {
   tools: string[];
 }
 
+export interface TitleSaves {
+  title: string;
+  files: number;
+  bytes: number;
+  newest: number | null;
+  backups: string[];
+}
+
+export interface SavesInfo {
+  current: string;
+  auto: string;
+  exists: boolean;
+  sharedWith: string[];
+  titles: TitleSaves[];
+  others: { path: string; usedBy: string[] }[];
+}
+
 export interface LogChunk {
   text: string;
   nextOffset: number;
@@ -185,6 +203,9 @@ export const api = {
   prefixInfo: (id: string) => call<PrefixInfo>("prefix_info", { id }),
   protonVersions: (id: string) => call<ProtonInfo>("proton_versions", { id }),
   discover: () => call<Discovery>("discover"),
+  savesInfo: (id: string) => call<SavesInfo>("saves_info", { id }),
+  copySaves: (from: string, to: string) =>
+    call<{ titles: string[]; backups: string[] }>("copy_saves", { from, to }),
   linuxEnvFile: () => call<string>("linux_env_file"),
 };
 

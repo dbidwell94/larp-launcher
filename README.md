@@ -9,6 +9,10 @@ A desktop launcher for local larp builds, on Linux and Windows. Built with Tauri
   graphics variables, any other environment variable (each can be switched off without deleting it), extra
   larp and game arguments, and a command to run through (`gamemoderun`, `mangohud`, …). On Linux also the
   data folder (`LARP_HOME`), Proton and the GPU vendor. The Build tab shows the exact command Play runs.
+- **Shared or separate saves.** Each build keeps its saves (and the game's own settings) in its own folder,
+  or in another build's: pick it under Saves, and both play the same saves. Builds sharing a folder cannot run
+  at the same time. Saves can also be copied from one build to another; the saves already there are kept
+  aside in `saves-before-copy-<time>`, never overwritten.
 - **Copy settings between builds.** Pick a source build, review what would change, copy. The build keeps its
   earlier settings until you choose *Revert* or *Keep these*.
 - **Logs in the launcher.** `play.log` is followed live with terminal color codes removed, colored by level,

@@ -4,6 +4,7 @@ mod launch;
 mod logs;
 mod model;
 mod proton;
+mod saves;
 
 use anyhow::Context;
 use error::{Error, Result};
@@ -268,6 +269,17 @@ fn start(app: AppHandle, state: State<App>, id: String, setup: bool) -> Result<l
         return Err(Error::AlreadyRunning);
     }
     let default_game = inner.store.default_game_path.clone();
+    let linux = !cfg!(windows);
+    if !setup {
+        let me = get(&inner, &id)?;
+        let mine = saves::data_dir(me, linux);
+        let clash = inner.store.builds.iter().find(|o| {
+            o.id != id && inner.running.contains_key(&o.id) && saves::same_dir(&saves::data_dir(o, linux), &mine)
+        });
+        if let Some(o) = clash {
+            return Err(Error::SavesInUse(name_of(o)));
+        }
+    }
     let b = find(&mut inner, &id)?;
     let plan = if setup {
         launch::plan_linux(b, &default_game, &output_dir(&app)?, true)?
@@ -562,6 +574,78 @@ fn discover(state: State<App>) -> Result<Discovery> {
     Ok(Discovery { games: games.done(), data_folders: data.done(), tools })
 }
 
+fn name_of(b: &Build) -> String {
+    if b.label.is_empty() { detect::inspect(Path::new(&b.path)).name } else { b.label.clone() }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavesFolder {
+    path: String,
+    used_by: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SavesInfo {
+    /// The folder this build uses now.
+    current: String,
+    /// The build's own, when it chooses none.
+    auto: String,
+    exists: bool,
+    /// Other builds that use the same folder.
+    shared_with: Vec<String>,
+    titles: Vec<saves::TitleSaves>,
+    /// The other builds' folders, to share one of them.
+    others: Vec<SavesFolder>,
+}
+
+#[tauri::command]
+fn saves_info(state: State<App>, id: String) -> Result<SavesInfo> {
+    let inner = state.lock();
+    let linux = !cfg!(windows);
+    let b = get(&inner, &id)?;
+    let current = saves::data_dir(b, linux);
+    let auto = saves::auto_data_dir(b, linux);
+    let mut others: Vec<SavesFolder> = Vec::new();
+    let mut shared_with = Vec::new();
+    for o in inner.store.builds.iter().filter(|o| o.id != id) {
+        let dir = saves::data_dir(o, linux);
+        if saves::same_dir(&dir, &current) {
+            shared_with.push(name_of(o));
+            continue;
+        }
+        match others.iter_mut().find(|f| saves::same_dir(Path::new(&f.path), &dir)) {
+            Some(f) => f.used_by.push(name_of(o)),
+            None => others.push(SavesFolder { path: dir.display().to_string(), used_by: vec![name_of(o)] }),
+        }
+    }
+    Ok(SavesInfo {
+        exists: current.is_dir(),
+        titles: saves::summary(&current),
+        current: current.display().to_string(),
+        auto: auto.display().to_string(),
+        shared_with,
+        others,
+    })
+}
+
+/// Copies another build's saves into this build's folder, keeping the ones there aside.
+#[tauri::command]
+fn copy_saves(state: State<App>, from: String, to: String) -> Result<saves::CopyResult> {
+    let inner = state.lock();
+    let linux = !cfg!(windows);
+    if inner.running.contains_key(&to) {
+        return Err(Error::StillRunning);
+    }
+    let src = saves::data_dir(get(&inner, &from)?, linux);
+    let dst = saves::data_dir(get(&inner, &to)?, linux);
+    if saves::same_dir(&src, &dst) {
+        return Err(Error::SameSavesFolder);
+    }
+    Ok(saves::copy_saves(&src, &dst, now())?)
+}
+
 #[tauri::command]
 fn read_log(path: String, offset: u64) -> Result<logs::LogChunk> {
     Ok(logs::read_chunk(Path::new(&path), offset)?)
@@ -580,23 +664,10 @@ fn copy_linux_scripts(state: State<App>, from: String, to: String) -> Result<App
     if !src.join("run.sh").is_file() {
         return Err(Error::NoLinuxScript("run.sh".into()));
     }
-    copy_dir(&src, &dst).with_context(|| format!("Could not copy {} to {}", src.display(), dst.display()))?;
+    saves::copy_dir(&src, &dst).with_context(|| format!("Could not copy {} to {}", src.display(), dst.display()))?;
     Ok(view(&inner, vec![]))
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for e in std::fs::read_dir(src)? {
-        let e = e?;
-        let to = dst.join(e.file_name());
-        if e.file_type()?.is_dir() {
-            copy_dir(&e.path(), &to)?;
-        } else {
-            std::fs::copy(e.path(), &to)?;
-        }
-    }
-    Ok(())
-}
 
 #[tauri::command]
 fn linux_env_file() -> String {
@@ -643,6 +714,8 @@ pub fn run() -> anyhow::Result<()> {
             prefix_info,
             proton_versions,
             discover,
+            saves_info,
+            copy_saves,
             copy_linux_scripts,
             linux_env_file,
         ])

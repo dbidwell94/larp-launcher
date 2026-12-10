@@ -36,6 +36,9 @@ pub struct Settings {
     pub game_args: String,
     /// Linux: LARP_HOME (prefix, caches, saves, play.log). Empty: linux.env / XDG.
     pub larp_home: String,
+    /// Folder for saves and the game's settings (LARP_DATA_DIR). Empty: the
+    /// build's own (data in the package on Windows, <data folder>/data on Linux).
+    pub saves_dir: String,
     /// Linux: WINEPREFIX, the Proton prefix. Empty: <data folder>/pfx, as run.sh.
     pub wine_prefix: String,
     /// Linux: PROTONPATH. Empty: run.sh finds Steam's Proton.
@@ -60,6 +63,7 @@ impl Default for Settings {
             larp_args: String::new(),
             game_args: String::new(),
             larp_home: String::new(),
+            saves_dir: String::new(),
             wine_prefix: String::new(),
             proton_path: String::new(),
             gpu: "auto".into(),

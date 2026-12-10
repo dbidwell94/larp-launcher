@@ -114,6 +114,9 @@ fn plan_windows(build: &Build, default_game: &str) -> Result<Plan> {
     if root.join("user.ps1").is_file() {
         warnings.push("The build's user.ps1 is not run by this launcher; put its variables here".into());
     }
+    for (k, v) in crate::saves::env_for(s, false) {
+        env.insert(k, v);
+    }
     for (k, v) in user_env(s) {
         if v.is_empty() {
             env.remove(k);
@@ -165,6 +168,7 @@ pub fn linux_env(s: &Settings) -> BTreeMap<String, String> {
     if !s.frame_rate.is_empty() {
         env.insert("LARP_FRAME_RATE".into(), s.frame_rate.clone());
     }
+    env.extend(crate::saves::env_for(s, true));
     for (k, v) in user_env(s) {
         env.insert(k.to_string(), v.to_string());
     }

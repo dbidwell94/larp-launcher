@@ -13,8 +13,12 @@ pub enum Error {
     AlreadyRunning,
     #[error("This build is not running")]
     NotRunning,
-    #[error("Stop this build before removing it")]
+    #[error("Stop this build first")]
     StillRunning,
+    #[error("{0} is running with the same saves folder")]
+    SavesInUse(String),
+    #[error("Both builds already use the same saves folder")]
+    SameSavesFolder,
     #[error("There are no earlier settings to go back to")]
     NothingToRevert,
     #[error("No game folder is set")]
@@ -47,6 +51,8 @@ impl Error {
             Error::AlreadyRunning => "alreadyRunning",
             Error::NotRunning => "notRunning",
             Error::StillRunning => "stillRunning",
+            Error::SavesInUse(_) => "savesInUse",
+            Error::SameSavesFolder => "sameSavesFolder",
             Error::NothingToRevert => "nothingToRevert",
             Error::NoGame => "noGame",
             Error::GameNotInFolder(_) => "gameNotInFolder",
@@ -75,6 +81,9 @@ impl Error {
             Error::NoLinuxScript(_) => "Copy the linux folder from the Linux package of the same version \
                  (use Copy Linux scripts on the build's Setup tab)."
                 .into(),
+            Error::SavesInUse(_) => {
+                "Two games writing one set of saves at once can lose progress. Stop the other build first.".into()
+            }
             Error::UnclosedQuotes { text, .. } => format!("Check the quotes in: {text}"),
             Error::Other(e) => {
                 let causes: Vec<String> = e.chain().skip(1).map(|c| c.to_string()).collect();

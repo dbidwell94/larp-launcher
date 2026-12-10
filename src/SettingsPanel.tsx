@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api, type AppState, type BuildView, type Discovery, type KnownPath, type PrefixInfo, type Settings } from "./api";
 import { CopyDialog } from "./CopyDialog";
+import { SavesSection } from "./SavesSection";
 import { EnvTable, ProtonPicker, RunThrough, VarValue } from "./fields";
 import { GRAPHICS, KNOWN_KEYS, envValue, setEnv } from "./settings";
 import { useToasts } from "./toasts";
@@ -62,7 +63,7 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
 
   const setVar = (key: string, value: string) => update({ env: setEnv(draft.env, key, value) });
 
-  async function browse(field: "gamePath" | "larpHome" | "winePrefix" | "protonPath", title: string) {
+  async function browse(field: "gamePath" | "savesDir" | "larpHome" | "winePrefix" | "protonPath", title: string) {
     try {
       const dir = await open({ directory: true, title });
       if (typeof dir === "string") update({ [field]: dir });
@@ -120,7 +121,7 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
 
   const customEnv = draft.env.map((e, i) => ({ e, i })).filter(({ e }) => !KNOWN_KEYS.has(e.key));
   // Variables that have their own field above are not offered again in the list.
-  const ownFields = new Set([...KNOWN_KEYS, "LARP_FRAME_RATE", "LARP_HOME", "WINEPREFIX", "PROTONPATH"]);
+  const ownFields = new Set([...KNOWN_KEYS, "LARP_FRAME_RATE", "LARP_HOME", "LARP_DATA_DIR", "WINEPREFIX", "PROTONPATH"]);
   const others = state.builds.filter((b) => b.id !== build.id);
 
   return (
@@ -217,6 +218,15 @@ export function SettingsPanel({ build, state, setState, onReplaced }: Props) {
           </label>
         </Field>
       </Section>
+
+      <SavesSection
+        build={build}
+        state={state}
+        value={draft.savesDir}
+        savedKey={savedKey}
+        onChange={(savesDir) => update({ savesDir })}
+        onBrowse={() => browse("savesDir", "Choose a folder for saves")}
+      />
 
       <Section title="Graphics" note="Default leaves the build's own setting, or the one in the game's F10 menu.">
         {GRAPHICS.map(({ key, label }) => {

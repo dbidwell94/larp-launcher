@@ -44,6 +44,7 @@ export interface Change {
 
 const FIELDS: [keyof Settings, string][] = [
   ["gamePath", "Game folder"],
+  ["savesDir", "Saves folder"],
   ["console", "Console"],
   ["frameRate", "Frame rate"],
   ["streamBudget", "Stream budget"],
