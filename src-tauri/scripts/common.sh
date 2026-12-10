@@ -1,6 +1,6 @@
 # Helpers for the larp launcher's Linux scripts (run.sh, setup.sh).
 # Written by larp launcher for builds that ship no linux/ folder of their own.
-# MIT License, see https://git.biddydev.com/dbidwell/larp-launcher
+# MIT License, see https://github.com/dbidwell94/larp-launcher
 # shellcheck shell=bash
 
 # The build: the folder holding linux/ and bin/larp.exe.

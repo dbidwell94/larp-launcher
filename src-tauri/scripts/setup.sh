@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepares the Proton prefix for a build that ships no Linux scripts: makes the
 # prefix and installs Microsoft's d3dcompiler_47.dll, which larp's ray tracing needs.
-# Written by larp launcher; MIT License, see https://git.biddydev.com/dbidwell/larp-launcher
+# Written by larp launcher; MIT License, see https://github.com/dbidwell94/larp-launcher
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

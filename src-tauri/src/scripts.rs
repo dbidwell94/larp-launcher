@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// Raised whenever the scripts change, so builds that have an older copy get the new one.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 const MARKER: &str = "LAUNCHER-SCRIPTS.txt";
 

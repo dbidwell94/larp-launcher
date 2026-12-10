@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts larp.exe under Proton (umu-run) for a build that ships no Linux scripts.
-# Written by larp launcher; MIT License, see https://git.biddydev.com/dbidwell/larp-launcher
+# Written by larp launcher; MIT License, see https://github.com/dbidwell94/larp-launcher
 #
 #   linux/run.sh [options] <game exe or folder> [larp options...] [-- arguments for larp...]
 #
